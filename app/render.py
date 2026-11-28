@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+from . import config as C
 
 log = logging.getLogger("render")
 W, H = 1080, 1920
@@ -796,9 +797,48 @@ def censor_chain(src, blurs, dur):
     return f, cur
 
 
+def cam_top_h(vw, vh, cam, scene=None):
+    """Altura (px) da parte da câmera em cima. scene.cam_h = tamanho escolhido no editor (0 a 1 da tela)."""
+    ch_ = (scene or {}).get("cam_h")
+    if ch_:
+        return even(H * max(0.2, min(0.8, float(ch_))))
+    cw, ch = cam["w"] * vw, cam["h"] * vh
+    return even(min(H * 0.42, max(H * 0.28, W / (cw / ch))))
+
+
+def cam_crop(vw, vh, cam, th, view=None):
+    """Recorte da câmera: o quadro da webcam, com zoom e posição escolhidos no editor (view = {x, y, zoom})."""
+    a = cover_crop(cam["x"] * vw, cam["y"] * vh, cam["w"] * vw, cam["h"] * vh, W, th)
+    if not view or (view.get("x") is None and not view.get("zoom")):
+        return a
+    z = max(1.0, min(4.0, float(view.get("zoom") or 1)))
+    w, h = a[2] / z, a[3] / z
+    if w > vw or h > vh:
+        k = min(vw / w, vh / h)
+        w, h = w * k, h * k
+    cx = float(view["x"]) * vw if view.get("x") is not None else a[0] + a[2] / 2
+    cy = float(view["y"]) * vh if view.get("y") is not None else a[1] + a[3] / 2
+    return [min(max(0.0, cx - w / 2), vw - w), min(max(0.0, cy - h / 2), vh - h), w, h]
+
+
+def images_png(imgs, out, tw, th):
+    """Parte de baixo com 1 ou 2 imagens suas (lado a lado), cada uma com zoom e posição escolhidos."""
+    canvas = Image.new("RGB", (tw, th), (0, 0, 0))
+    ok = [i for i in imgs if i.get("path") and Path(i["path"]).exists()][:2]
+    gap = 6 if len(ok) > 1 else 0
+    sw = (tw - gap) // max(1, len(ok))
+    for n, im in enumerate(ok):
+        src = Image.open(im["path"]).convert("RGB")
+        r = game_crop(src.width, src.height, sw, th, src.width / 2, im)
+        piece = src.crop((int(r[0]), int(r[1]), int(r[0] + r[2]), int(r[1] + r[3]))).resize((sw, th), Image.LANCZOS)
+        canvas.paste(piece, (n * (sw + gap), 0))
+    canvas.save(out)
+    return len(ok)
+
+
 def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx=None, wm_y=0,
                     cap_win=None, cap_yc=None, wm_xc=None, wm_pre="", zooms=None, fps="30", sub_idx=None, sub_y=None,
-                    blurs=None, game=None):
+                    blurs=None, game=None, scene=None, bot_idx=None):
     """Monta o filtro do ffmpeg pro formato escolhido, com a faixa do título se tiver."""
     zp = lambda w, h: (f",zoompan=z='{zoom_expr(zooms)}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps={fps}"
                        if zooms else "")
@@ -809,9 +849,9 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
         y = int(H * 0.70) - cap_h // 2
     elif layout == "cam" and cam:
         cx, cy, cw, ch = cam["x"] * vw, cam["y"] * vh, cam["w"] * vw, cam["h"] * vh
-        th = even(min(H * 0.42, max(H * 0.28, W / (cw / ch))))
+        th = cam_top_h(vw, vh, cam, scene)
         bh = H - th
-        a = cover_crop(cx, cy, cw, ch, W, th)
+        a = cam_crop(vw, vh, cam, th, (scene or {}).get("cam"))
         g = list(cover_crop(0, 0, vw, vh, W, bh))
         # se a câmera estiver num canto e invadir o recorte da gameplay, desloca o recorte pro outro lado
         if cam["w"] < 0.5 and g[0] < cx + cw and g[0] + g[2] > cx:
@@ -820,7 +860,10 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
             else:
                 g[0] = min(vw - g[2], max(g[0], cx + cw))
         crop = lambda r: f"crop={even(r[2])}:{even(r[3])}:{int(r[0])}:{int(r[1])}"
-        if (game or {}).get("fit"):
+        if bot_idx is not None:
+            # suas imagens embaixo (já montadas numa imagem só)
+            bot = f"[{bot_idx}:v]scale={W}:{bh},setsar=1,format=yuv420p[bot];[b]nullsink"
+        elif (game or {}).get("fit"):
             # "mostrar a tela inteira": a imagem toda encaixada embaixo, com fundo borrado nas sobras
             fw = W if vw / vh >= W / bh else even(bh * vw / vh)
             fh = even(fw * vh / vw)
@@ -874,12 +917,10 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
     return f
 
 
-def _above_caption(vw, vh, layout, cam, cap_h, cap_y, item_h, gap=8):
+def _above_caption(vw, vh, layout, cam, cap_h, cap_y, item_h, gap=8, scene=None):
     """Centro (em px) pra um selo ficar logo acima da faixa do título (ou no pé da câmera, se não tiver título)."""
     if layout == "cam" and cam:
-        cw, ch = cam["w"] * vw, cam["h"] * vh
-        th = even(min(H * 0.42, max(H * 0.28, W / (cw / ch))))
-        center = th
+        center = cam_top_h(vw, vh, cam, scene)
     elif layout == "full":
         center = H * 0.70
     else:
@@ -892,7 +933,7 @@ def _above_caption(vw, vh, layout, cam, cap_h, cap_y, item_h, gap=8):
 
 def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout="auto", watermark=None,
                   trim=None, cap_win=None, cap_y=None, wm_pos=None, audio_mode="auto", subs=None, sub_y=None, zooms=None,
-                  styles=None, blurs=None, game=None, cap_scale=1.0, music=None):
+                  styles=None, blurs=None, game=None, cap_scale=1.0, music=None, scene=None):
     """
     Monta o vertical. layout: 'auto' (decide sozinho), 'cam', 'full' ou 'game'. Retorna o formato usado.
     trim: (início, fim) em segundos dentro do corte · cap_win: (aparece, some) do texto, contando do início do corte
@@ -920,6 +961,8 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
             if auto_cam:
                 cam = auto_cam
                 make_vertical.last_cam = auto_cam
+            elif (scene or {}).get("bot") == "imgs":
+                cam = {"x": 0, "y": 0, "w": 1, "h": 1}      # sem webcam: o vídeo todo em cima, imagens embaixo
             else:
                 layout = "game"
     cap_png = Path(out).with_suffix(".faixa.png")
@@ -940,7 +983,7 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         if wm_pos:
             wx, wy = wm_pos
         else:     # padrão: logo acima do título (embaixo da câmera); arrastável no editor
-            wx, wy = 0.5, _above_caption(vw, vh, layout, cam, cap_h, cap_y, th) / H
+            wx, wy = 0.5, _above_caption(vw, vh, layout, cam, cap_h, cap_y, th, scene=scene) / H
         wm_pre, wm_y, wm_xc = lower_filter(info, tw), int(H * wy - th / 2), W * wx
         wm_idx = 2 if cap_h else 1
     elif watermark:
@@ -957,17 +1000,23 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         # lugar padrão: no meio da gameplay (sem brigar com a faixa do título nem com a marca d'água)
         yc = sub_y if sub_y is not None else (0.56 if layout == "full" else 0.64)
         sub_yc = max(0, min(H - sh, int(H * yc - sh / 2)))
+    bot_png, bot_args, bot_idx = Path(out).with_suffix(".imagens.png"), [], None
+    sc_imgs = [dict(i, path=str(Path(C.CLIPS_DIR) / i["file"])) for i in ((scene or {}).get("imgs") or []) if i.get("file")]
+    if layout == "cam" and cam and (scene or {}).get("bot") == "imgs" and sc_imgs:
+        if images_png(sc_imgs, bot_png, W, H - cam_top_h(vw, vh, cam, scene)):
+            bot_idx = 1 + (1 if cap_h else 0) + (1 if wm_args else 0) + (1 if sub_args else 0)
+            bot_args = ["-loop", "1", "-t", f"{dur:.2f}", "-i", str(bot_png)]
     flt = vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur, wm_idx, wm_y,
                           cap_win=cap_win, cap_yc=(cap_y * H if cap_y is not None else None), wm_xc=wm_xc, wm_pre=wm_pre,
                           zooms=[z for z in (zooms or []) if z < dur - 1], fps=fps_of(h_path) if zooms else "30",
-                          sub_idx=sub_idx, sub_y=sub_yc, blurs=blurs, game=game)
+                          sub_idx=sub_idx, sub_y=sub_yc, blurs=blurs, game=game, scene=scene, bot_idx=bot_idx)
     afx, ainfo = audio_fix(h_path, ts, dur, audio_mode)
     afx += [f"afade=t=out:st={max(0.0, dur - 0.6):.2f}:d=0.6"] if dur > 3 else []
     afade = ["-af", ",".join(afx)] if afx else []
     inputs = ["-ss", f"{ts:.2f}", "-t", f"{dur:.2f}", "-i", str(h_path)]
     if cap_h:
         inputs += ["-loop", "1", "-t", f"{dur:.2f}", "-i", str(cap_png)]
-    inputs += wm_args + sub_args
+    inputs += wm_args + sub_args + bot_args
     amap = ["-map", "0:a:0?"]
     if music and Path(music[0]).exists():
         # música de fundo: repete até o fim do corte, no volume escolhido, e some devagar no final
@@ -992,6 +1041,7 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
     finally:
         cap_png.unlink(missing_ok=True)
         wm_png.unlink(missing_ok=True)
+        bot_png.unlink(missing_ok=True)
         for f in sub_files:
             Path(f).unlink(missing_ok=True)
     make_vertical.last_audio = ainfo

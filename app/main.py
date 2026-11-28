@@ -783,6 +783,8 @@ class EditIn(BaseModel):
     game_zoom: float | None = None
     game_fit: bool | None = None      # mostrar a tela inteira (com fundo borrado)
     cap_size: float | None = None     # tamanho da letra do título (1 = normal)
+    layout: str | None = None         # auto / cam / full / game
+    scene: dict | None = None         # montagem: {cam_h, cam: {x, y, zoom}, bot: video|imgs, imgs: [{file, x, y, zoom}]}
     music_vol: float | None = None    # volume da música de fundo (0 a 2)
     cap_style: str | None = None      # "auto" ou vazio = varia sozinho
     cap_font: str | None = None
@@ -802,6 +804,9 @@ def edit_clip_video(clip_id: int, body: EditIn):
         if data.get(k) == "auto":
             data[k] = None
     data["blurs"] = json.dumps(data["blurs"][:20]) if data.get("blurs") else None
+    if data.get("layout") not in ("cam", "full", "game"):
+        data["layout"] = None if data.get("layout") == "auto" or "layout" in body.model_fields_set else c.get("layout")
+    data["scene"] = json.dumps(data["scene"]) if data.get("scene") else None
     data.update({"rendering": 1, "warn": None})
     db.update("clips", clip_id, data)
     queue_render(clip_id)
@@ -1191,6 +1196,30 @@ async def clip_music_upload(clip_id: int, request: Request):
     f.write_bytes(data)
     db.update("clips", clip_id, {"music_file": rel(f), "music_vol": c.get("music_vol") or 0.25})
     return {"ok": True, "music_file": rel(f), "name": name}
+
+
+@app.post("/api/clips/{clip_id}/img")
+async def clip_img_upload(clip_id: int, request: Request):
+    """Imagem pra parte de baixo do corte (o editor guarda onde ela fica ao salvar)."""
+    _clip(clip_id)
+    name = urllib.parse.unquote(request.headers.get("x-filename", "imagem.jpg"))
+    ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
+    if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"):
+        raise HTTPException(400, f"Formato {ext or '?'} não serve. Envie JPG, PNG ou WEBP.")
+    data = await request.body()
+    try:
+        from PIL import Image
+        import io
+        im = Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception:
+        raise HTTPException(400, "Não consegui abrir essa imagem. Tente outra (JPG ou PNG).")
+    d = C.CLIPS_DIR / "imagens"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"corte{clip_id}_{int(time.time() * 1000)}.jpg"
+    if max(im.size) > 2400:
+        im.thumbnail((2400, 2400))
+    im.save(f, quality=92)
+    return {"ok": True, "file": rel(f)}
 
 
 @app.delete("/api/clips/{clip_id}/music")

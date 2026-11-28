@@ -46,6 +46,17 @@ def rima_hits(text):
     return [m.group(1) for m in RIMA.finditer(text)]
 
 
+# comentário/opinião (ele explicando, opinando, contando uma história)
+OPINION = re.compile(r"\b(eu acho|acho que|na minha opiniao|sinceramente|vou ser sincero|pra mim|o problema e|a verdade e|"
+                     r"ninguem fala|vou falar|nao concordo|concordo|tem que|deveria|o cara e|o cara e muito|olha so|presta atencao|"
+                     r"isso ai e|e o seguinte|vou te falar|mano olha|polemica|treta|e muito ruim|e muito bom|melhor do mundo|"
+                     r"pior|time|tecnico|treinador|contratacao|rebaixado|cair|titulo|campeao|brasileirao|libertadores)\b")
+
+
+def opinion_hits(text):
+    return list(dict.fromkeys(m.group(1) for m in OPINION.finditer(text)))
+
+
 FOOT_WEAK = {"chuta", "bateu", "drible", "defendeu", "var", "impedido", "impedimento"}
 
 
@@ -186,6 +197,7 @@ def speech_moment(text):
     strength = sum(0.5 if w in WEAK else 1.0 for w in dict.fromkeys(found))
     strength += sum(0.5 if w in FOOT_WEAK else 1.0 for w in dict.fromkeys(foot_hits(t)))   # lance de futebol
     strength += sum(0.5 if w in RIMA_WEAK else 1.0 for w in dict.fromkeys(rima_hits(t)))   # rima boa
+    strength += min(3, len(opinion_hits(t))) * 0.5   # comentário / opinião
     strength += min(2, len(_liked(text))) * 1.0     # assunto que você curte (de cortes que você aprovou)
     strength -= min(2, len(_disliked(text))) * 0.75  # assunto que você costuma descartar
     if strength < 1:

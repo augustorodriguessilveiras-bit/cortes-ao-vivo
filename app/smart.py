@@ -118,6 +118,35 @@ def clip_window(lines, levels, peak, h_dur, target=60.0):
                           min(110.0, max(target * 1.75, target + 20)))
 
 
+def part_cuts(lines, level, t0, t1, plen=150.0):
+    """
+    React inteiro em partes: [(início, fim)] cobrindo de t0 a t1 sem pular nada. Cada parte tem ~plen segundos
+    e termina numa pausa da fala (ou no segundo mais calmo), pra não cortar no meio da frase.
+    lines: [(início, fim, frase)] · level(t): volume (dB) do segundo t ou None.
+    """
+    lines = sorted(lines or [])
+    out, a = [], float(t0)
+    while t1 - a > plen * 1.45:
+        lo, hi = a + plen - 25, a + plen + 35
+        cut, best = None, -1.0
+        for i in range(len(lines) - 1):
+            e, nxt = lines[i][1], lines[i + 1][0]
+            sc = min(nxt - e, 3.0) - abs(e - (a + plen)) * 0.01      # pausa maior e perto do tamanho certo
+            if lo <= e <= hi and nxt - e >= 0.5 and sc > best:
+                cut, best = e + min(0.4, (nxt - e) / 2), sc
+        if cut is None:
+            vals = [(level(t), t) for t in range(int(lo), int(hi))]
+            vals = [x for x in vals if x[0] is not None]
+            cut = min(vals)[1] + 0.5 if vals else a + plen
+        out.append((round(a, 2), round(cut, 2)))
+        a = cut
+    if t1 - a >= plen * 0.5 or not out:          # sobra curta (menos de ~1 min) entra na parte anterior
+        out.append((round(a, 2), round(t1, 2)))
+    elif out:
+        out[-1] = (out[-1][0], round(t1, 2))
+    return out
+
+
 def group_words(words, gap=0.6):
     """Junta as palavras em frases (quando não tem as frases guardadas)."""
     out, cur = [], []

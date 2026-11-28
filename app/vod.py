@@ -16,8 +16,8 @@ from . import config as C
 import json
 from pathlib import Path
 
-from . import db, meta, quality, render, settings, sources, transcribe
-from .recorder import after_insert, clip_paths, extra_fields, listen, rel, render_vertical_for
+from . import db, meta, quality, render, rules, settings, smart, sources, transcribe
+from .recorder import after_insert, clip_paths, extra_fields, listen, part_meta, rel, render_vertical_for
 
 log = logging.getLogger("vod")
 SR = 8000
@@ -316,6 +316,10 @@ def _process(vod_id):
     cfg["before"], cfg["after"], cfg["cooldown"] = settings.window(theme)   # futebol: cortes mais longos
     if theme == "futebol":
         log.info("⚽ VOD de %s: é jogo de futebol, os cortes saem com %ds", v["name"], cfg["before"] + cfg["after"])
+    if rules.more_clips(name):            # campeonato que você está: mais cortes
+        cfg["min_score"] = cfg["min_score"] * 0.8
+        cfg["cooldown"] = max(15, int(cfg["cooldown"] * 0.7))
+        cfg["vod_max"] = int(cfg["vod_max"] * 1.5)
     # trecho escolhido por você (de/até): só essa parte do VOD é ouvida e cortada
     rs = float(v.get("range_start") or 0)
     re_ = float(v["range_end"]) if v.get("range_end") else None
@@ -370,7 +374,13 @@ def _process(vod_id):
         if extra:
             log.info("🎬 Trecho de %s: %d momentos fortes; completei com mais %d dos melhores do trecho.", name, len(peaks), len(extra))
             peaks = list(peaks) + extra
-    if not peaks:
+    parts = []
+    if theme == "futebol" and cfg.get("fut_parts"):
+        # react inteiro em partes (Parte 1, Parte 2...), cobrindo o trecho todo, além dos cortes dos momentos
+        lv = lambda t: float(levels[t]) if 0 <= t < len(levels) else None
+        parts = smart.part_cuts(all_lines, lv, 0, len(levels), float(cfg["fut_part_len"]))
+        log.info("⚽ VOD de %s: o react inteiro vai sair em %d partes de ~%ds.", name, len(parts), cfg["fut_part_len"])
+    if not peaks and not parts:
         _set(vod_id, status="pronto: nenhum momento forte achado", progress=1)
         forget_cache(vod_id)
         return
@@ -388,7 +398,7 @@ def _process(vod_id):
         dropped = len(peaks) - len(ok)
         peaks = sorted(ok, key=lambda p: -evals[p[0]][0]["final"])[:vod_max]
         log.info("🎬 VOD de %s: %d momentos bons escolhidos (%d descartados por nota baixa)", name, len(peaks), dropped)
-        if not peaks:
+        if not peaks and not parts:
             _set(vod_id, status="pronto: nenhum momento bom o bastante", progress=1)
             forget_cache(vod_id)
             return
@@ -406,7 +416,7 @@ def _process(vod_id):
         dropped = len(peaks) - len(ok)
         peaks = sorted(ok, key=lambda p: -evals[p[0]][0]["final"])[:vod_max]
         log.info("🎬 VOD de %s: %d momentos bons escolhidos (%d descartados por nota baixa)", name, len(peaks), dropped)
-        if not peaks:
+        if not peaks and not parts:
             _set(vod_id, status="pronto: nenhum momento bom o bastante", progress=1)
             forget_cache(vod_id)
             return
@@ -461,7 +471,31 @@ def _process(vod_id):
             **extra_fields(h, cs, ce, t - start, lines, words, theme)})
         after_insert(clip_id)
         log.info("✂ corte %d de %d do VOD de %s pronto", i, len(peaks), name)
-    _set(vod_id, status=f"pronto: {len(peaks)} cortes", progress=1)
+    for i, (a, b) in enumerate(parts, 1):
+        if vod_id in _stop_ids:
+            raise RuntimeError("cancelado")
+        _set(vod_id, status=f"montando a parte {i} de {len(parts)} do react", progress=0.85 + 0.15 * (i - 1) / len(parts))
+        a, b = a + rs, b + rs
+        hh, mm, ss = int(a) // 3600, int(a) % 3600 // 60, int(a) % 60
+        h, vpath, thumb = clip_paths(f"vod{vod_id}", f"{name}_vod{vod_id}_parte{i:02d}")
+        if db.query("SELECT id FROM clips WHERE vod_id=? AND file_h=?", (vod_id, rel(h))):
+            continue
+        args = []
+        for x, u in inputs:
+            args += [*x, "-ss", f"{a:.2f}", "-i", u]
+        maps = ["-map", "0:v:0", "-map", f"{1 if len(inputs) > 1 else 0}:a:0?"]
+        render.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *args, "-t", f"{b - a:.2f}", *maps,
+                    *render.venc("master"), *render.AENC, "-movflags", "+faststart", str(h)], timeout=1800)
+        lines, speech, words = listen(h, 0, b - a)
+        m = part_meta(meta.make_meta(name, v["platform"], channel_url, [], speech=speech or [], theme=theme), i)
+        clip_id = db.insert("clips", {
+            "channel_id": 0, "channel_name": name, "peak_time": time.time(), "created_at": time.time(), "score": 6.0,
+            "reasons": f"⚽ react em partes: parte {i} de {len(parts)} · VOD {hh:02d}:{mm:02d}:{ss:02d}", "file_h": rel(h),
+            "platform": v["platform"], "url": channel_url, "cam": cam, "rendering": 1, "source": "vod", "vod_id": vod_id,
+            "part_n": i, **m, **extra_fields(h, 0, b - a, None, lines, words, theme, natural=False)})
+        after_insert(clip_id)
+        log.info("⚽ parte %d de %d do react de %s pronta", i, len(parts), name)
+    _set(vod_id, status=f"pronto: {len(peaks)} cortes" + (f" + {len(parts)} partes do react" if parts else ""), progress=1)
     forget_cache(vod_id)
     log.info("🎬 VOD de %s pronto: %d cortes", name, len(peaks))
 

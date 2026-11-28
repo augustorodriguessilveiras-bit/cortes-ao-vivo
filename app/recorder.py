@@ -141,6 +141,15 @@ def extra_fields(h, cs, ce, peak, lines, words, theme=None, natural=True):
     return out
 
 
+def part_meta(m, n):
+    """Título e texto da parte do react: 'PARTE 1 · ...'."""
+    m = dict(m)
+    m["title"] = f"PARTE {n} · {m.get('title') or ''}".strip(" ·")
+    if m.get("overlay"):
+        m["overlay"] = f"PARTE {n}\n{m['overlay']}"
+    return m
+
+
 def after_insert(clip_id):
     """Depois de criar o corte: avisa se for repetido e monta o vertical."""
     try:
@@ -204,6 +213,7 @@ def render_vertical_for(clip_id):
                                     game={"x": c.get("game_x"), "y": c.get("game_y"), "zoom": c.get("game_zoom"),
                                           "fit": bool(c.get("game_fit"))},
                                     cap_scale=c.get("cap_size") or 1.0,
+                                    scene=json.loads(c["scene"]) if c.get("scene") else None,
                                     music=(C.CLIPS_DIR / c["music_file"], c.get("music_vol")) if c.get("music_file") else None)
         tmp.replace(v)
         # o horizontal pra baixar agora só é feito quando você clica em "⬇ Horizontal" (metade do trabalho a cada edição)
@@ -267,6 +277,8 @@ class ChannelWorker(threading.Thread):
         self.stats = {"momentos": 0, "cortes": 0, "descartados": 0, "pela_fala": 0}
         self.last_clip_at = None
         self.last_seg_at = None
+        self.part_start = None           # react de futebol em partes: onde começa a próxima parte
+        self.part_n = 0
 
     def stop(self):
         self._stop.set()
@@ -453,6 +465,7 @@ class ChannelWorker(threading.Thread):
         self._score()
         if final and self.pending:
             self._queue_pending()
+        self._parts(final)
         self._run_jobs(final)
         self._cleanup()
 
@@ -560,7 +573,38 @@ class ChannelWorker(threading.Thread):
         """Ajustes com a janela do tema da live (futebol = cortes mais longos)."""
         cfg = dict(settings.get_all())
         cfg["before"], cfg["after"], cfg["gap"] = settings.window(self.theme)
+        if rules.more_clips(self.name):          # campeonato que você está: mais cortes
+            cfg["min_score"] = cfg["min_score"] * 0.8
+            cfg["gap"] = max(15, int(cfg["gap"] * 0.7))
         return cfg
+
+    def _parts(self, final):
+        """Futebol: o react inteiro em partes seguidas (Parte 1, Parte 2...), sem pular nada."""
+        on = self.theme == "futebol" and bool(settings.get("fut_parts")) and not final
+        if on and self.part_start is None and self.segments:
+            # a fala só "percebe" o futebol depois de uns minutos: começa um pouco antes
+            self.part_start = max(self.segments[0][0], self.analyzed_until - 180)
+            self.part_n = 0
+            log.info("⚽ %s: vou cortar o react inteiro em partes de ~%ds.", self.name, settings.get("fut_part_len"))
+        if self.part_start is None:
+            return
+        plen = float(settings.get("fut_part_len"))
+        lines = [(s, e, t) for s, e, t in list(self.speech_lines) if e >= self.part_start]
+        if on:
+            if self.analyzed_until - self.part_start < plen * 1.45 + 40:
+                return
+            cuts = smart.part_cuts(lines, self.audio.get, self.part_start, self.analyzed_until - 40, plen)[:1]
+            self.part_start = cuts[0][1]
+        else:          # parou o futebol ou a live acabou: o resto, também em partes
+            a0, self.part_start = self.part_start, None
+            if self.analyzed_until - a0 < 40:
+                return
+            cuts = smart.part_cuts(lines, self.audio.get, a0, self.analyzed_until, plen)
+        with self._lock:
+            for a, b in cuts:
+                self.part_n += 1
+                self.jobs.append({"start": a, "end": b, "score": 6.0, "peak": (a + b) / 2, "part": self.part_n,
+                                  "reasons": [f"⚽ react em partes: parte {self.part_n}"]})
 
     def _speech_hit(self, sec, sc, text):
         """Frase forte ouvida na live: vira corte (se não tiver outro corte perto). Não espera o áudio/chat."""
@@ -568,7 +612,7 @@ class ChannelWorker(threading.Thread):
         if sc < cfg["min_score"]:
             return
         with self._lock:
-            near = [j for j in self.jobs if abs(j["peak"] - sec) <= cfg["gap"]]
+            near = [j for j in self.jobs if not j.get("part") and abs(j["peak"] - sec) <= cfg["gap"]]
             if abs(sec - self.last_peak) <= cfg["gap"] or near or \
                     (self.pending and abs(self.pending["peak"] - sec) <= cfg["gap"]):
                 return
@@ -707,7 +751,8 @@ class ChannelWorker(threading.Thread):
                 spoken, speech, words = listen(h, cs, ce)   # o que o streamer falou (só o pedaço do corte conta pra nota)
             peak_rel = job["peak"] - start - cs
             q = quality.evaluate(job["score"], speech, peak_rel)
-            manual = "corte manual" in job["reasons"]
+            part = job.get("part")
+            manual = "corte manual" in job["reasons"] or bool(part)
             thr = float(settings.get("discard_below") or 0)
             if q["known"] and not manual and thr > 0 and q["final"] < thr:
                 log.info("🗑 %s: momento descartado (nota %.1f, abaixo de %.1f). %s", self.name, q["final"], thr,
@@ -718,14 +763,17 @@ class ChannelWorker(threading.Thread):
             m = meta.make_meta(self.name, self.platform, self.url, lines, gain=gain, avoid=[r["title"] for r in prev],
                                speech=speech or [], peak_rel=peak_rel, avoid_hooks=[r["overlay"] for r in prev],
                                theme=self.theme)
+            if part:
+                m = part_meta(m, part)
             clip_id = db.insert("clips", {
                 "channel_id": self.id, "channel_name": self.name, "peak_time": job["peak"],
                 "created_at": time.time(), "score": q["final"] if not manual else 10.0,
                 "reasons": " · ".join(list(job["reasons"]) + q["reasons"]) or "pico detectado", "file_h": rel(h),
                 "platform": self.platform, "url": self.url, "cam": cam, "rendering": 1, "source": "live",
                 "features": json.dumps(q["features"]) if q["features"] else None,
-                "signal_score": q["signal"], "content_score": q["content"], **m,
-                **extra_fields(h, cs, ce, job["peak"] - start, spoken, words, m.get("theme"))})
+                "signal_score": q["signal"], "content_score": q["content"], **m, "part_n": part,
+                **extra_fields(h, cs, ce, None if part else job["peak"] - start, spoken, words, m.get("theme"),
+                               natural=not part)})
             self.stats["cortes"] += 1
             self.last_clip_at = time.time()
             RENDER_TIMES.append(time.time() - job.get("queued_at", time.time()))

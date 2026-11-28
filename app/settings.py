@@ -21,6 +21,8 @@ DEFAULTS = {
     "audio_mode": "auto",              # auto: só mexe se estiver muito baixo ou estourando · off: nunca mexe
     "pad": 30,                         # sobra guardada antes e depois do corte (pra puxar mais no editor)
     "vod_parallel": 2,                 # quantos VODs são processados ao mesmo tempo (1 a 3)
+    "fut_parts": True,                 # futebol: corta o react inteiro em partes (Parte 1, Parte 2...)
+    "fut_part_len": 150,               # tamanho de cada parte (segundos)
     "dur_futebol": 120,                # cortes de futebol (streamer reagindo a jogo) são mais longos
     "cap_style": "branco",             # estilo do título nos cortes novos (padrão: faixa branca; "auto" = varia sozinho)
     "cap_font": "classica",            # letra do título
@@ -47,6 +49,7 @@ def get_all():
     data["after"] = dur - data["before"]
     data["gap"] = max(15, min(180, int(data["gap"])))
     data["dur_futebol"] = max(45, min(180, int(data["dur_futebol"])))
+    data["fut_part_len"] = max(120, min(240, int(data["fut_part_len"])))
     data["cooldown"] = data["gap"]             # nome antigo, usado em alguns lugares
     return data
 

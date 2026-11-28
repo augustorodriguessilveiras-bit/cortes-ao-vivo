@@ -19,6 +19,7 @@ RULES = {
         "display": "Renato",
         "watermark": "kick.com/orenatovicente",      # no corte inteiro, legível
         "title_tag": "#orenatovicente",              # obrigatória no título
+        "mais_cortes": True,                         # você está no campeonato dele: gera mais cortes
         "mention": "@orenatovicente",
         "hashtags": ["#orenatovicente", "#renatovicente"],
         "yt_tags": ["renato vicente", "orenatovicente", "cortes renato vicente", "renato vicente gta 6"],
@@ -127,6 +128,11 @@ def key_for(name):
     if k in RULES:
         return k
     return ALIASES.get(k) if ALIASES.get(k) in RULES else None
+
+
+def more_clips(name):
+    r = for_channel(name)
+    return bool(r and r.get("mais_cortes"))
 
 
 def for_channel(name):

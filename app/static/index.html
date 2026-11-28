@@ -413,6 +413,8 @@ details.meta[open] summary{margin-bottom:6px}
     <span class="wide muted" id="speechInfo"></span>
     <label>Duração do corte <input type="range" id="dur" min="20" max="90" step="5"><output></output></label>
     <label>Duração dos cortes de futebol ⚽ <input type="range" id="dur_futebol" min="45" max="180" step="15"><output></output></label>
+    <label><input type="checkbox" id="fut_parts"> Futebol: cortar o react inteiro em partes (Parte 1, Parte 2...), além dos cortes dos momentos</label>
+    <label>Tamanho de cada parte do react ⚽ <input type="range" id="fut_part_len" min="120" max="240" step="10"><output></output></label>
     <label>Intervalo mínimo entre cortes <input type="range" id="gap" min="15" max="180" step="5"><output></output></label>
     <label><input type="checkbox" id="live_speech"> Ouvir a fala das lives pra achar mais momentos</label>
     <label><input type="checkbox" id="vod_listen_all"> Ouvir a fala do VOD inteiro (mais preciso, demora mais)</label>
@@ -491,6 +493,19 @@ details.meta[open] summary{margin-bottom:6px}
         <div class="edrow"><button class="small" id="edCaNow">Aparecer a partir daqui</button><button class="small" id="edCbNow">Sumir aqui</button><button class="small" id="edCapAll">O corte todo</button></div>
         <div class="edrow">Lugar do texto: <button class="small" data-capy="0.12">Em cima</button><button class="small" data-capy="def">Padrão</button><button class="small" data-capy="0.5">Meio</button><button class="small" data-capy="0.86">Embaixo</button></div>
 
+        <h3>📐 Montagem da tela</h3>
+        <div class="edrow" id="scMode"><button class="small" data-mode="auto">Automático</button><button class="small" data-mode="cam">Câmera + vídeo</button><button class="small" data-mode="full">Só a câmera</button><button class="small" data-mode="imgs">Câmera + imagens</button></div>
+        <div id="scCamBox">
+          <div class="muted" style="font-size:12px">Arraste a câmera (parte de cima) na prévia pra mover.</div>
+          <div class="edrow"><label>Tamanho da câmera <input type="range" id="scCamH" min="0.2" max="0.75" step="0.01"></label><output id="scCamHO"></output></div>
+          <div class="edrow"><label>Zoom da câmera <input type="range" id="scCamZ" min="1" max="3" step="0.05"></label><output id="scCamZO"></output><button class="small" id="scCamAuto">Câmera no automático</button></div>
+        </div>
+        <div id="scImgBox">
+          <div class="muted" style="font-size:12px">1 imagem ocupa a parte de baixo toda; com 2, elas ficam lado a lado. Arraste cada imagem na prévia pra escolher o pedaço.</div>
+          <div class="edrow"><label class="small btn" style="cursor:pointer"><input type="file" class="scImgFile" data-i="0" accept="image/*" hidden>🖼 Imagem 1</label><label>Zoom <input type="range" class="scImgZ" data-i="0" min="1" max="3" step="0.05"></label><button class="small danger scImgDel" data-i="0">Tirar</button></div>
+          <div class="edrow"><label class="small btn" style="cursor:pointer"><input type="file" class="scImgFile" data-i="1" accept="image/*" hidden>🖼 Imagem 2</label><label>Zoom <input type="range" class="scImgZ" data-i="1" min="1" max="3" step="0.05"></label><button class="small danger scImgDel" data-i="1">Tirar</button></div>
+        </div>
+
         <h3>🎮 Parte de baixo (jogo / vídeo)</h3>
         <div class="muted" style="font-size:12px">Arraste a imagem de baixo na prévia pra escolher o pedaço que aparece.</div>
         <div class="edrow"><label>Zoom <input type="range" id="gmZoom" min="1" max="3" step="0.05"></label><output id="gmZoomO"></output></div>
@@ -547,6 +562,20 @@ let ST = { channels: [], vods: [], settings: {} }, clips = [], filt = { status: 
 
 /* ------------------------------------------------------------ desenho do vertical (só pra prévia; o vídeo de verdade é feito pelo ffmpeg) */
 // parte de baixo (jogo/vídeo): mesmo cálculo do vídeo final (zoom e posição escolhidos no editor)
+const IMGS = new Map();
+function imgObj(file){
+  let o = IMGS.get(file);
+  if (!o){ o = new Image(); o.src = `/media/${file}`; IMGS.set(file, o); }
+  return o.complete && o.naturalWidth ? o : null;
+}
+function camCropJS(vw, vh, cam, W, TH, view){
+  const a = coverCrop(cam.x * vw, cam.y * vh, cam.w * vw, cam.h * vh, W, TH);
+  if (!view || (view.x == null && !view.zoom)) return a;
+  const z = Math.max(1, Math.min(4, +view.zoom || 1)); let w = a[2] / z, h = a[3] / z;
+  if (w > vw || h > vh){ const k = Math.min(vw / w, vh / h); w *= k; h *= k; }
+  const cx = view.x != null ? view.x * vw : a[0] + a[2] / 2, cy = view.y != null ? view.y * vh : a[1] + a[3] / 2;
+  return [Math.min(Math.max(0, cx - w / 2), vw - w), Math.min(Math.max(0, cy - h / 2), vh - h), w, h];
+}
 function gameCrop(vw, vh, tw, th, defCx, G){
   const b = coverCrop(0, 0, vw, vh, tw, th), z = Math.max(1, Math.min(4, +(G && G.zoom) || 1)), w = b[2] / z, h = b[3] / z;
   const cx = G && G.x != null ? G.x * vw : defCx, cy = G && G.y != null ? G.y * vh : vh / 2;
@@ -618,13 +647,25 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
     yDef = H * 0.70;
   } else {
     if (layout === "game") cam = null;
+    const SC = opts.scene || {}, imgs = SC.bot === "imgs" ? (SC.imgs || []).filter(i => i.file && imgObj(i.file)) : [];
+    if (!cam && imgs.length && layout === "cam") cam = { x: 0, y: 0, w: 1, h: 1 };
     if (cam){
-      const camAR = (cam.w * vw) / (cam.h * vh), TH = Math.round(Math.max(H * 0.28, Math.min(H * 0.42, W / camAR)));
-      ctx.drawImage(img, ...coverCrop(cam.x * vw, cam.y * vh, cam.w * vw, cam.h * vh, W, TH), 0, 0, W, TH);
+      const camAR = (cam.w * vw) / (cam.h * vh);
+      const TH = SC.cam_h ? Math.round(H * Math.max(0.2, Math.min(0.8, SC.cam_h))) : Math.round(Math.max(H * 0.28, Math.min(H * 0.42, W / camAR)));
+      const cr = camCropJS(vw, vh, cam, W, TH, SC.cam);
+      ctx.drawImage(img, ...cr, 0, 0, W, TH);
+      ctx.camRect = { src: cr, top: 0, h: TH };
       const g = coverCrop(0, 0, vw, vh, W, H - TH), cx = cam.x * vw, cw = cam.w * vw;
       if (cam.w < 0.5 && g[0] < cx + cw && g[0] + g[2] > cx)
         g[0] = cx + cw / 2 >= vw / 2 ? Math.max(0, Math.min(g[0], cx - g[2])) : Math.min(vw - g[2], Math.max(g[0], cx + cw));
-      if (G.fit){        // mostrar a tela inteira: imagem toda encaixada, fundo borrado
+      if (imgs.length){  // suas imagens embaixo (1 ou 2 lado a lado)
+        const bh = H - TH, gap = imgs.length > 1 ? Math.round(6 * W / 1080) : 0, sw = (W - gap) / imgs.length;
+        ctx.imgRects = imgs.slice(0, 2).map((im, n) => {
+          const o = imgObj(im.file), r = gameCrop(o.naturalWidth, o.naturalHeight, sw, bh, o.naturalWidth / 2, im), x = n * (sw + gap);
+          ctx.drawImage(o, ...r, x, TH, sw, bh);
+          return { i: SC.imgs.indexOf(im), x, w: sw, top: TH, h: bh, src: r, iw: o.naturalWidth, ih: o.naturalHeight };
+        });
+      } else if (G.fit){        // mostrar a tela inteira: imagem toda encaixada, fundo borrado
         const bh = H - TH, fw = vw / vh >= W / bh ? W : bh * vw / vh, fh = fw * vh / vw;
         ctx.save(); ctx.beginPath(); ctx.rect(0, TH, W, bh); ctx.clip(); ctx.filter = "blur(10px) brightness(0.8)";
         ctx.drawImage(img, ...coverCrop(0, 0, vw, vh, W, bh), 0, TH, W, bh); ctx.restore();
@@ -656,7 +697,9 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
     const x = Math.max(0, Math.min(W - w, opts.wm.x * W - w / 2)), y = Math.max(0, Math.min(H - h, opts.wm.y * H - h / 2));
     ctx.drawImage(im, x, y, w, h); wmRect = { x, y, w, h };
   } else if (opts.wm && opts.wm.text) wmRect = drawWatermark(ctx, opts.wm.text, W, H, (opts.wm.x ?? 0.5) * W, (opts.wm.y ?? 0.8) * H, opts.sty && opts.sty.wm);
-  return { capRect, wmRect, capYDefault: yDef / H, gameRect };
+  const out = { capRect, wmRect, capYDefault: yDef / H, gameRect, camRect: ctx.camRect || null, imgRects: ctx.imgRects || [] };
+  ctx.camRect = null; ctx.imgRects = null;
+  return out;
 }
 
 /* ------------------------------------------------------------ lives e VODs */
@@ -836,8 +879,8 @@ function bindSettings(){
   $("#cap_style").innerHTML = styleOpts("cap", "Variar sozinho (cada corte de um jeito)");
   $("#cap_font").innerHTML = styleOpts("font", "Variar sozinho (cada corte de um jeito)");
   $("#wm_style").innerHTML = styleOpts("wm", "Variar sozinho (cada corte de um jeito)");
-  const fmt = { cap_style: v => v, cap_font: v => v, wm_style: v => v, dur_futebol: v => `${Math.floor(v / 60)}min${v % 60 ? (" " + (v % 60) + "s") : ""} (o lance inteiro + a reação)`, auto_clean_days: v => +v === 0 ? "nunca" : `${v} dia${+v > 1 ? "s" : ""}`, max_gb: v => +v === 0 ? "sem limite" : `${v} GB`, gap: v => `${v}s`, live_speech: v => v, vod_listen_all: v => v, vod_parallel: v => (+v === 1 ? "1 (um de cada vez)" : +v === 3 ? "3 (só se o PC for forte)" : `${v}`) + (+v > 1 ? " · com live gravando: 1" : ""), pad: v => +v === 0 ? "nenhuma" : `${v}s antes e ${v}s depois`, style: v => v, min_score: v => (+v).toFixed(1), discard_below: v => +v === 0 ? "nunca" : (+v).toFixed(1), dur: v => `${v}s (${Math.round(v * 2 / 3)}s antes do momento, ${v - Math.round(v * 2 / 3)}s depois)`, vod_max: v => v, ov_secs: v => +v > 40 ? "o vídeo todo" : v + "s" };
-  for (const id of ["min_score", "discard_below", "dur", "vod_max", "ov_secs", "ov_on", "tags", "audio_mode", "posted_cleanup", "pad", "style", "vod_parallel", "gap", "live_speech", "vod_listen_all", "auto_clean_days", "max_gb", "dur_futebol", "cap_style", "cap_font", "wm_style"]){
+  const fmt = { cap_style: v => v, cap_font: v => v, wm_style: v => v, dur_futebol: v => `${Math.floor(v / 60)}min${v % 60 ? (" " + (v % 60) + "s") : ""} (o lance inteiro + a reação)`, auto_clean_days: v => +v === 0 ? "nunca" : `${v} dia${+v > 1 ? "s" : ""}`, max_gb: v => +v === 0 ? "sem limite" : `${v} GB`, gap: v => `${v}s`, live_speech: v => v, fut_parts: v => v, fut_part_len: v => `${Math.floor(v / 60)}min${v % 60 ? (" " + (v % 60) + "s") : ""}`, vod_listen_all: v => v, vod_parallel: v => (+v === 1 ? "1 (um de cada vez)" : +v === 3 ? "3 (só se o PC for forte)" : `${v}`) + (+v > 1 ? " · com live gravando: 1" : ""), pad: v => +v === 0 ? "nenhuma" : `${v}s antes e ${v}s depois`, style: v => v, min_score: v => (+v).toFixed(1), discard_below: v => +v === 0 ? "nunca" : (+v).toFixed(1), dur: v => `${v}s (${Math.round(v * 2 / 3)}s antes do momento, ${v - Math.round(v * 2 / 3)}s depois)`, vod_max: v => v, ov_secs: v => +v > 40 ? "o vídeo todo" : v + "s" };
+  for (const id of ["min_score", "discard_below", "dur", "vod_max", "ov_secs", "ov_on", "tags", "audio_mode", "posted_cleanup", "pad", "style", "vod_parallel", "gap", "live_speech", "vod_listen_all", "auto_clean_days", "max_gb", "dur_futebol", "fut_parts", "fut_part_len", "cap_style", "cap_font", "wm_style"]){
     const el = $("#" + id), out = el.parentElement.querySelector("output"), val = ST.settings[id];
     if (el.type === "checkbox") el.checked = !!val; else el.value = val;
     if (out) out.textContent = fmt[id](val);
@@ -1084,6 +1127,10 @@ function openEditor(c){
   try { ED.blurs = c.blurs ? JSON.parse(c.blurs) : []; } catch { ED.blurs = []; }
   ED.bsel = null; renderBz();
   ED.capSize = c.cap_size || 1; syncCapSize();
+  try { ED.scene = c.scene ? JSON.parse(c.scene) : {}; } catch { ED.scene = {}; }
+  ED.scene.imgs = ED.scene.imgs || [];
+  ED.mode = c.layout === "full" ? "full" : c.layout === "cam" ? (ED.scene.bot === "imgs" ? "imgs" : "cam") : c.layout === "game" ? "cam" : "auto";
+  syncScene();
   ED.musicVol = c.music_vol ?? 0.25; ED.music = c.music_file || null; syncMusic();
   v.addEventListener("loadedmetadata", () => {
     const d = v.duration; ED.dur = d; if (ED.te == null || ED.te > d) ED.te = d; if (ED.te0 == null || ED.te0 > d) ED.te0 = d;
@@ -1169,6 +1216,45 @@ function edSty(){
   const pick = (id, k) => { const v = $(id).value; return v && v !== "auto" ? v : auto[k]; };
   return { cap: pick("#edCapStyle", "cap"), font: pick("#edCapFont", "font"), wm: pick("#edWmStyle", "wm") };
 }
+function edLayout(){
+  const c = ED.c || {};
+  if (ED.mode === "full") return "full";
+  if (ED.mode === "cam" || ED.mode === "imgs") return "cam";
+  return c.layout_used || (c.cam ? "cam" : "game");
+}
+function syncScene(){
+  const S = ED.scene;
+  document.querySelectorAll("#scMode button").forEach(b => b.classList.toggle("primary", b.dataset.mode === ED.mode));
+  const camOn = edLayout() === "cam";
+  $("#scCamBox").hidden = !camOn; $("#scImgBox").hidden = ED.mode !== "imgs";
+  $("#scCamH").value = S.cam_h || 0.4; $("#scCamHO").textContent = S.cam_h ? Math.round(S.cam_h * 100) + "%" : "automático";
+  const z = (S.cam && S.cam.zoom) || 1; $("#scCamZ").value = z; $("#scCamZO").textContent = z.toFixed(2) + "x";
+  document.querySelectorAll(".scImgZ").forEach(el => { const im = S.imgs[+el.dataset.i]; el.value = (im && im.zoom) || 1; el.disabled = !im; });
+  document.querySelectorAll(".scImgDel").forEach(el => el.hidden = !S.imgs[+el.dataset.i]);
+}
+document.querySelectorAll("#scMode button").forEach(b => b.onclick = () => {
+  ED.mode = b.dataset.mode; ED.scene.bot = ED.mode === "imgs" ? "imgs" : "video";
+  if (ED.mode === "full") ED.game = { x: null, y: null, zoom: 1, fit: false };
+  syncScene(); syncGame();
+});
+$("#scCamH").oninput = e => { ED.scene.cam_h = +e.target.value; syncScene(); };
+$("#scCamZ").oninput = e => { ED.scene.cam = { ...(ED.scene.cam || {}), zoom: +e.target.value }; syncScene(); };
+$("#scCamAuto").onclick = () => { delete ED.scene.cam; delete ED.scene.cam_h; syncScene(); };
+document.querySelectorAll(".scImgZ").forEach(el => el.oninput = () => { const im = ED.scene.imgs[+el.dataset.i]; if (im){ im.zoom = +el.value; } });
+document.querySelectorAll(".scImgDel").forEach(el => el.onclick = () => { ED.scene.imgs.splice(+el.dataset.i, 1); syncScene(); });
+document.querySelectorAll(".scImgFile").forEach(el => el.onchange = async () => {
+  const f = el.files[0], i = +el.dataset.i; el.value = ""; if (!f || !ED.c) return;
+  toast("Enviando a imagem…");
+  try {
+    const r = await fetch(`/api/clips/${ED.c.id}/img`, { method: "POST", body: f, headers: { "X-Filename": encodeURIComponent(f.name) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || "Não deu pra enviar a imagem.");
+    const S = ED.scene, slot = Math.min(i, S.imgs.length);
+    S.imgs[slot] = { file: j.file, zoom: 1 };
+    ED.mode = "imgs"; S.bot = "imgs"; syncScene(); syncGame();
+    toast("Imagem colocada! Arraste na prévia pra ajustar e aperte Salvar.");
+  } catch (err) { toast(err.message); }
+});
 function syncCapSize(){ $("#edCapSize").value = ED.capSize; $("#edCapSizeV").textContent = Math.round(ED.capSize * 100) + "%"; }
 $("#edCapSize").oninput = e => { ED.capSize = +e.target.value; syncCapSize(); };
 $("#edCapSizeR").onclick = () => { ED.capSize = 1; syncCapSize(); };
@@ -1233,10 +1319,10 @@ function edLoop(){
   if (v.readyState >= 2 && ED.dur){
     if (!v.paused && v.currentTime >= ED.te){ v.pause(); edMusicPlay(false); v.currentTime = ED.ts; $("#edPlay").textContent = "▶ Tocar"; }
     const rel = v.currentTime - ED.ts, inWin = rel >= ED.ca && rel <= ED.cb;
-    const c = ED.c, lay = c.layout_used || (c.cam ? "cam" : "game"), cv = $("#edCanvas");
+    const c = ED.c, lay = edLayout(), cv = $("#edCanvas");
     // fora do tempo do texto ele aparece apagadinho, só pra dar pra arrastar
     ED.rects = drawVertical(cv.getContext("2d"), v, v.videoWidth, v.videoHeight, lay === "cam" ? c.cam : null, cv.width, cv.height,
-      ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, game: ED.game, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
+      ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, scene: ED.mode === "full" ? {} : ED.scene, game: ED.game, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
         wm: ED.wm ? (ED.wm.lowerOf ? (lowerImg(ED.wm.lowerOf) ? { img: lowerImg(ED.wm.lowerOf), x: ED.wm.x, y: ED.wm.y, wf: ED.wm.lowerOf.lower_wf, auto: ED.wm.auto, set: p => Object.assign(ED.wm, p) } : null) : ED.wm) : null });
     $("#edTime").textContent = `${fmtT(v.currentTime)}  ·  no corte: ${fmtT(rel)} de ${fmtT(clipLen())}`;
     $("#edHead").style.left = `${(v.currentTime / ED.dur * 100).toFixed(2)}%`;
@@ -1296,6 +1382,14 @@ $("#edCanvas").addEventListener("pointerdown", e => {
   }
   if (inRect(p, R.wmRect)) ED.drag = { what: "wm", dx: p.x - (R.wmRect.x + R.wmRect.w / 2), dy: p.y - (R.wmRect.y + R.wmRect.h / 2) };
   else if (ED.on && inRect(p, R.capRect)) ED.drag = { what: "cap", dy: p.y - (R.capRect.y + R.capRect.h / 2) };
+  else if ((R.imgRects || []).some(q => p.x >= q.x && p.x <= q.x + q.w && p.y >= q.top && p.y <= q.top + q.h)){
+    const q = R.imgRects.find(q => p.x >= q.x && p.x <= q.x + q.w && p.y >= q.top && p.y <= q.top + q.h), r = q.src;
+    ED.drag = { what: "img", i: q.i, px: p.x, py: p.y, cx: r[0] + r[2] / 2, cy: r[1] + r[3] / 2, sx: r[2] / q.w, sy: r[3] / q.h, vw: q.iw, vh: q.ih };
+  }
+  else if (R.camRect && p.y <= R.camRect.h){
+    const r = R.camRect.src, v = ED.v;
+    ED.drag = { what: "cam", px: p.x, py: p.y, cx: r[0] + r[2] / 2, cy: r[1] + r[3] / 2, sx: r[2] / cv.width, sy: r[3] / R.camRect.h, vw: v.videoWidth, vh: v.videoHeight };
+  }
   else if (R.gameRect && !ED.game.fit && p.y >= R.gameRect.top && p.y <= R.gameRect.top + R.gameRect.h){
     const r = R.gameRect.src, v = ED.v;
     ED.drag = { what: "game", px: p.x, py: p.y, cx: r[0] + r[2] / 2, cy: r[1] + r[3] / 2, sx: r[2] / cv.width, sy: r[3] / R.gameRect.h, vw: v.videoWidth, vh: v.videoHeight };
@@ -1305,6 +1399,13 @@ $("#edCanvas").addEventListener("pointerdown", e => {
 });
 $("#edCanvas").addEventListener("pointermove", e => {
   if (!ED.drag) return; const p = edPt(e), cv = $("#edCanvas");
+  if (ED.drag.what === "cam" || ED.drag.what === "img"){
+    const d = ED.drag, o = d.what === "cam" ? (ED.scene.cam = ED.scene.cam || {}) : ED.scene.imgs[d.i];
+    if (!o) return;
+    o.x = Math.min(1, Math.max(0, (d.cx - (p.x - d.px) * d.sx) / d.vw));
+    o.y = Math.min(1, Math.max(0, (d.cy - (p.y - d.py) * d.sy) / d.vh));
+    return;
+  }
   if (ED.drag.what === "game"){
     const d = ED.drag;
     ED.game.x = Math.min(1, Math.max(0, (d.cx - (p.x - d.px) * d.sx) / d.vw));
@@ -1325,7 +1426,7 @@ async function saveEditor(reset){
   const c = ED.c; if (!c) return;
   const body = reset
     ? { trim_start: null, trim_end: null, cap_start: null, cap_end: null, cap_y: null, wm_x: null, wm_y: null, subs_on: null, zoom_on: null, sub_y: null,
-        cap_style: null, cap_font: null, wm_style: null, blurs: null, game_x: null, game_y: null, game_zoom: null, game_fit: null, cap_size: null }
+        cap_style: null, cap_font: null, wm_style: null, blurs: null, game_x: null, game_y: null, game_zoom: null, game_fit: null, cap_size: null, layout: "auto", scene: null }
     : { ...(Math.abs(ED.ts - ED.ts0) < 0.05 && Math.abs(ED.te - ED.te0) < 0.05
           ? { trim_start: null, trim_end: null }          // não mexeu: continua seguindo o estilo do corte
           : { trim_start: +ED.ts.toFixed(2), trim_end: +ED.te.toFixed(2) }),
@@ -1333,6 +1434,8 @@ async function saveEditor(reset){
         cap_style: $("#edCapStyle").value, cap_font: $("#edCapFont").value, wm_style: $("#edWmStyle").value,
         game_x: ED.game.x != null ? +ED.game.x.toFixed(4) : null, game_y: ED.game.y != null ? +ED.game.y.toFixed(4) : null,
         game_zoom: ED.game.zoom && ED.game.zoom > 1.001 ? +(+ED.game.zoom).toFixed(3) : null, game_fit: ED.game.fit ? true : null,
+        layout: ED.mode === "imgs" ? "cam" : ED.mode,
+        scene: ED.mode === "full" ? null : { ...ED.scene, bot: ED.mode === "imgs" ? "imgs" : "video", imgs: ED.mode === "imgs" ? ED.scene.imgs.filter(Boolean) : [] },
         cap_size: Math.abs((ED.capSize || 1) - 1) > 0.01 ? +(+ED.capSize).toFixed(2) : null, music_vol: +(+ED.musicVol).toFixed(2),
         blurs: (ED.blurs || []).map(b => ({ x: +b.x.toFixed(4), y: +b.y.toFixed(4), w: +b.w.toFixed(4), h: +b.h.toFixed(4), t0: b.t0 ?? 0, t1: (b.t1 ?? 9999) >= clipLen() - 0.05 ? 9999 : b.t1, kind: b.kind || "blur" })),
         cap_start: +ED.ca.toFixed(2), cap_end: ED.cb >= 9000 ? 9999 : +ED.cb.toFixed(2),

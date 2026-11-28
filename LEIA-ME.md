@@ -182,6 +182,10 @@ Só os seus aparelhos conseguem abrir.
 - **🎵 Música de fundo:** no ✂ Editar corte, "📁 Escolher música" (MP3, M4A, WAV...) e ajuste o volume na barrinha.
   Ela toca junto com o som do vídeo e some devagar no final.
 - **🔠 Tamanho da letra e quebra de linha:** barrinha de tamanho do título; Enter (ou Shift+Enter) no texto joga pra linha de baixo.
+- **⚽ React de futebol em partes:** quando ele reage a futebol (live ou VOD), além dos cortes dos momentos o programa
+  corta o react inteiro em partes seguidas de ~2min30 (PARTE 1, PARTE 2...), sem pular nada. Liga/desliga e tamanho em ⚙ Ajustes.
+- **📐 Montagem da tela:** no ✂ Editar corte: Automático, Câmera + vídeo, Só a câmera ou Câmera + imagens (1 ou 2 imagens
+  suas embaixo, lado a lado). Arraste a câmera e as imagens na prévia, e ajuste o tamanho e o zoom da câmera.
 - **🔞 Censura:** no ✂ Editar corte, "+ Censurar uma parte" põe um quadrado borrado, pixelado ou tarja preta onde você
   arrastar, no tempo que escolher (vários por corte). Fica por baixo do título e da marca d'água. Vale no vertical.
 - **📤 Enviar um corte seu:** manda um trecho que você cortou e ele sai no mesmo formato dos automáticos.
