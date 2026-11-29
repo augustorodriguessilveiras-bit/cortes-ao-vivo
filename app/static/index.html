@@ -928,6 +928,7 @@ function renderClips(force){
       : c.rendering ? `<div class="ph">${c.queue_pos === 0 ? "🎬 Refazendo o vídeo agora…<br>(1 a 2 minutos)" : c.queue_pos ? `⏳ Na fila pra refazer (${c.queue_pos}º)<br>Começa quando o anterior terminar` : "Montando o vídeo vertical…<br>em qualidade original"}</div>`
       : `<video src="/media/${c.file_v}${v}" ${c.thumb ? `poster="/media/${c.thumb}${v}"` : ""} controls preload="none" playsinline></video>`;
     return `<div class="clip">${media}<div class="body">
+      ${c.warn ? `<div class="warn">⚠ ${esc(c.warn)}</div>` : ""}
       <div class="row between"><b>${esc(c.channel_name)}</b><span class="score ${c.score >= 8 ? "hi" : ""}" title="${c.content_score != null ? `pico ${c.signal_score} · conteúdo (o que ele falou) ${c.content_score}` : "nota do pico (áudio/chat)"}">${c.score}</span></div>
       <div class="row between muted"><span>${when}</span><span class="st ${c.status}">${c.status}</span></div>
       ${c.title ? `<div class="ctitle">${esc(c.title)}</div>` : ""}
@@ -937,7 +938,6 @@ function renderClips(force){
       <div class="fmt">${c.theme === "react" ? "📺 Tema: react / outros" : c.theme === "futebol" ? "⚽ Tema: futebol (reagindo a jogo)" : c.theme === "rima" ? "🎤 Tema: batalha de rima (react)" : "🎮 Tema: GTA 6"}</div>
       ${c.layout_used ? `<div class="fmt">📐 Formato: ${{ cam: "câmera em cima + gameplay", full: "tela cheia (full cam)", game: "só gameplay" }[c.layout_used] || c.layout_used}${(c.layout || "auto") === "auto" ? " (automático)" : ""}</div>` : ""}
       ${c.audio_info ? `<div class="fmt">🔊 ${esc(c.audio_info)}</div>` : ""}
-      ${c.warn ? `<div class="warn">⚠ ${esc(c.warn)}</div>` : ""}
       ${c.dup ? `<div class="warn">♻ Parece o mesmo momento do corte "${esc((c.dup.title || "").slice(0, 60))}" (${esc(c.dup.status)}). Cuidado pra não postar duas vezes.</div>` : ""}
       ${c.chat_top ? `<div class="chatq">💬 "${esc(c.chat_top)}"</div>` : ""}
       ${c.rendering ? "" : `

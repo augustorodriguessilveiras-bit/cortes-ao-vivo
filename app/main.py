@@ -1287,6 +1287,10 @@ def _clip_files(c):
     if c.get("file_h"):
         h = C.CLIPS_DIR / c["file_h"]
         files += [h.with_name(h.name.replace("_h.mp4", s)) for s in ("_v.mp4", "_hw.mp4", ".jpg", ".srt", "_v.novo.mp4")]
+    try:          # imagens da montagem (parte de baixo)
+        files += [C.CLIPS_DIR / i["file"] for i in (json.loads(c["scene"]).get("imgs") or []) if i.get("file")]
+    except Exception:
+        pass
     files.append(C.DATA_DIR / f"quadro_corte_{c['id']}.jpg")
     return list(dict.fromkeys(files))   # sem repetir (não conta nem apaga o mesmo arquivo duas vezes)
 
