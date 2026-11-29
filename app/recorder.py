@@ -172,8 +172,19 @@ def effective_trim(c):
     return None
 
 
+_clip_locks = {}
+
+
 def render_vertical_for(clip_id):
-    """(Re)faz o vertical de um corte a partir do horizontal, com a câmera e o texto atuais."""
+    """(Re)faz o vertical. Um de cada vez por corte: se você editar enquanto ele ainda está sendo montado,
+    a sua edição espera e é feita depois (antes as duas rodavam juntas e a antiga podia apagar a sua)."""
+    with _edit_lock:
+        lk = _clip_locks.setdefault(clip_id, threading.Lock())
+    with lk:
+        _render_vertical(clip_id)
+
+
+def _render_vertical(clip_id):
     c = db.query("SELECT * FROM clips WHERE id=?", (clip_id,))[0]
     h = C.CLIPS_DIR / c["file_h"]
     v = C.CLIPS_DIR / (c["file_v"] or c["file_h"].replace("_h.mp4", "_v.mp4"))

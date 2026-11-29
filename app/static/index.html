@@ -1111,7 +1111,7 @@ function openEditor(c){
   v.src = `/media/${c.file_h}`; v.preload = "auto"; v.playsInline = true; v.crossOrigin = "anonymous";
   const secs = c.ov_secs ?? ST.settings.ov_secs ?? 10;
   const dynDef = c.style === "dinamico";
-  Object.assign(ED, { c, v, drag: null, ts: c.eff_ts ?? 0, te: c.eff_te ?? null, ts0: c.eff_ts ?? 0, te0: c.eff_te ?? null,
+  Object.assign(ED, { c, v, drag: null, changed: false, ts: c.eff_ts ?? 0, te: c.eff_te ?? null, ts0: c.eff_ts ?? 0, te0: c.eff_te ?? null,
     subs: !!c.subs_on, zoom: c.zoom_on != null ? !!c.zoom_on : dynDef, dynDef, subY: c.sub_y ?? null,
     on: ovOn(c), text: c.overlay || "",
     ca: c.cap_start ?? 0, cb: c.cap_end ?? (secs > 40 ? 9999 : secs), capY: c.cap_y ?? null,
@@ -1292,7 +1292,9 @@ $("#edMusicDel").onclick = async () => {
   try { await fetch(`/api/clips/${ED.c.id}/music`, { method: "DELETE" }); } catch {}
   ED.music = null; ED.c.music_file = null; syncMusic(); toast("Música tirada. Aperte Salvar pra refazer o vídeo sem ela.");
 };
-function closeEditor(){ edAudio.pause(); cancelAnimationFrame(ED.raf); if (ED.v){ ED.v.pause(); ED.v.removeAttribute("src"); ED.v.load(); } ED.v = null; $("#editModal").hidden = true; }
+function closeEditor(force){
+  if (!force && ED.changed && !confirm("Você mexeu no corte e ainda não salvou. Fechar e perder as mudanças?\n\n(Pra guardar, cancele e aperte 🎬 Salvar e refazer o vídeo)")) return;
+  ED.changed = false; edAudio.pause(); cancelAnimationFrame(ED.raf); if (ED.v){ ED.v.pause(); ED.v.removeAttribute("src"); ED.v.load(); } ED.v = null; $("#editModal").hidden = true; }
 function clipLen(){ return Math.max(0.5, (ED.te ?? 0) - ED.ts); }
 function syncEditor(){
   if (!ED.dur) return;
@@ -1329,7 +1331,10 @@ function edLoop(){
   }
   ED.raf = requestAnimationFrame(edLoop);
 }
-$("#edClose").onclick = closeEditor;
+$("#edClose").onclick = () => closeEditor();
+["input", "change"].forEach(ev => $("#editModal").addEventListener(ev, () => { if (ED.c) ED.changed = true; }));
+$("#edCanvas").addEventListener("pointerup", () => { if (ED.drag && ED.c) ED.changed = true; }, true);
+$("#editModal").addEventListener("click", e => { const b = e.target.closest("button"); if (b && ED.c && !["edClose", "edSave", "edReset", "edPlay"].includes(b.id)) ED.changed = true; });
 $("#edPlay").onclick = () => {
   const v = ED.v; if (!v) return;
   if (v.paused){ if (v.currentTime < ED.ts || v.currentTime >= ED.te - 0.05) v.currentTime = ED.ts; v.play(); edMusicPlay(true); $("#edPlay").textContent = "⏸ Pausar"; }
@@ -1445,7 +1450,7 @@ async function saveEditor(reset){
     await post(`/api/clips/${c.id}/edit`, body);
     dirty.delete(c.id); frames.delete(c.id);
     toast(reset ? "Voltando o corte ao original… (1 a 2 min)" : "Refazendo o corte com as suas edições… (1 a 2 min)");
-    closeEditor(); loadClips(true);
+    closeEditor(true); loadClips(true);
   } catch (e) { toast(e.message); }
 }
 $("#edSave").onclick = () => saveEditor(false);
