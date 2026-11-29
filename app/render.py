@@ -862,7 +862,7 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
         crop = lambda r: f"crop={even(r[2])}:{even(r[3])}:{int(r[0])}:{int(r[1])}"
         if bot_idx is not None:
             # suas imagens embaixo (já montadas numa imagem só)
-            bot = f"[{bot_idx}:v]scale={W}:{bh},setsar=1,format=yuv420p[bot];[b]nullsink"
+            bot = f"[{bot_idx}:v]scale={W}:{bh},setsar=1,format=yuv420p[bot]"
         elif (game or {}).get("fit"):
             # "mostrar a tela inteira": a imagem toda encaixada embaixo, com fundo borrado nas sobras
             fw = W if vw / vh >= W / bh else even(bh * vw / vh)
@@ -873,7 +873,8 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
         else:
             g = game_crop(vw, vh, W, bh, g[0] + g[2] / 2, game)   # zoom/posição escolhidos no editor
             bot = f"[b]{crop(g)},scale={W}:{bh},setsar=1[bot]"
-        f = (f"[0:v]split=2[a][b];[a]{crop(a)},scale={W}:{th},setsar=1{zp(W, th)}[top];"
+        # com as suas imagens embaixo, o vídeo só é usado em cima (sem "split": o ffmpeg do Windows dá erro com sobra)
+        f = (("[0:v]null[a];" if bot_idx is not None else "[0:v]split=2[a][b];") + f"[a]{crop(a)},scale={W}:{th},setsar=1{zp(W, th)}[top];"
              f"{bot};"
              f"[top][bot]vstack=2,drawbox=x=0:y={th - 3}:w={W}:h=6:color=black:t=fill[base]")
         y = th - cap_h // 2
