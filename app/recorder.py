@@ -175,6 +175,24 @@ def effective_trim(c):
 _clip_locks = {}
 
 
+def _put_video(tmp, v):
+    """Troca o vídeo antigo pelo novo. No Windows, o vídeo que você assistiu no painel pode ficar 'preso'
+    e não dá pra substituir: aí o novo é salvo com outro nome (e o antigo é apagado quando der)."""
+    import re as _re
+    for _ in range(6):
+        try:
+            tmp.replace(v)
+            return v
+        except OSError:
+            time.sleep(0.5)
+    base = _re.sub(r"_e\d+$", "", v.stem)
+    new = v.with_name(f"{base}_e{int(time.time())}{v.suffix}")
+    tmp.replace(new)
+    safe_unlink(v)
+    log.info("🔁 O vídeo antigo estava aberto no painel; o editado foi salvo com outro nome.")
+    return new
+
+
 def render_vertical_for(clip_id):
     """(Re)faz o vertical. Um de cada vez por corte: se você editar enquanto ele ainda está sendo montado,
     a sua edição espera e é feita depois (antes as duas rodavam juntas e a antiga podia apagar a sua)."""
@@ -226,7 +244,7 @@ def _render_vertical(clip_id):
                                     cap_scale=c.get("cap_size") or 1.0,
                                     scene=json.loads(c["scene"]) if c.get("scene") else None,
                                     music=(C.CLIPS_DIR / c["music_file"], c.get("music_vol")) if c.get("music_file") else None)
-        tmp.replace(v)
+        v = _put_video(tmp, v)
         # o horizontal pra baixar agora só é feito quando você clica em "⬇ Horizontal" (metade do trabalho a cada edição)
         if c.get("file_hw"):
             safe_unlink(C.CLIPS_DIR / c["file_hw"])

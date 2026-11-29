@@ -1037,7 +1037,10 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
              "-map", "[v]", *amap, *venc(), *afade, *AENC, "-movflags", "+faststart", str(out)],
             timeout=1800)
         thumb_t = ((cap_win[0] if cap_win else 0) + 1.0) if cap_h else dur * 0.6
-        frame_jpg(out, thumb, t=min(thumb_t, max(0.5, dur - 0.5)), width=360)
+        try:          # a capinha é detalhe: se o Windows travar o arquivo, o vídeo editado vale do mesmo jeito
+            frame_jpg(out, thumb, t=min(thumb_t, max(0.5, dur - 0.5)), width=360)
+        except Exception:
+            log.debug("capinha não atualizada", exc_info=True)
     finally:
         cap_png.unlink(missing_ok=True)
         wm_png.unlink(missing_ok=True)
