@@ -31,6 +31,7 @@ workers: dict[int, ChannelWorker] = {}
 
 # "O que está acontecendo": guarda as últimas mensagens do programa pra mostrar no painel
 from collections import deque
+THEMES = ("gta", "react", "futebol", "rima", "podcast", "jogo")
 ACTIVITY = deque(maxlen=40)
 
 
@@ -714,7 +715,7 @@ class ThemeIn(BaseModel):
 @app.post("/api/clips/{clip_id}/theme")
 def set_theme(clip_id: int, body: ThemeIn):
     """Troca o tema do corte (GTA, react/outros ou futebol) e refaz título, descrição, hashtags, tags e texto."""
-    if body.theme not in ("gta", "react", "futebol", "rima"):
+    if body.theme not in THEMES:
         raise HTTPException(400, "Tema inválido")
     c = _clip(clip_id)
     speech = [(0.0, 0.0, c["transcript"])] if c.get("transcript") else []
@@ -784,6 +785,7 @@ class EditIn(BaseModel):
     game_fit: bool | None = None      # mostrar a tela inteira (com fundo borrado)
     cap_size: float | None = None     # tamanho da letra do título (1 = normal)
     layout: str | None = None         # auto / cam / full / game
+    cuts: list | None = None          # pedaços tirados do meio: [[início, fim], ...] no tempo do vídeo guardado
     scene: dict | None = None         # montagem: {cam_h, cam: {x, y, zoom}, bot: video|imgs, imgs: [{file, x, y, zoom}]}
     music_vol: float | None = None    # volume da música de fundo (0 a 2)
     cap_style: str | None = None      # "auto" ou vazio = varia sozinho
@@ -807,6 +809,8 @@ def edit_clip_video(clip_id: int, body: EditIn):
     if data.get("layout") not in ("cam", "full", "game"):
         data["layout"] = None if data.get("layout") == "auto" or "layout" in body.model_fields_set else c.get("layout")
     data["scene"] = json.dumps(data["scene"]) if data.get("scene") else None
+    cuts = [[float(a), float(b)] for a, b in (data.get("cuts") or []) if float(b) - float(a) >= 0.2][:40]
+    data["cuts"] = json.dumps(sorted(cuts)) if cuts else None
     data.update({"rendering": 1, "warn": None})
     db.update("clips", clip_id, data)
     queue_render(clip_id)
@@ -1033,7 +1037,10 @@ def _process_vodclip(url, a, b, theme_in, count=1):
         if name in ("kick", "twitch", "youtube"):
             name = (info.get("uploader_id") or info.get("channel") or info.get("uploader") or name).lower().replace(" ", "")
         name = re.sub(r"[^a-z0-9_]", "", name.lower()) or "vod"
-        theme = theme_in if theme_in in ("gta", "react", "futebol", "rima") else sources.guess_theme(info)
+        theme = theme_in if theme_in in THEMES else sources.guess_theme(info)
+        cn, ct = rules.champ(theme_in)            # campeonato escolhido no painel
+        if cn:
+            name, theme = cn, ct
         pad = float(settings.get("pad") or 0)
         start = max(0.0, a - pad)
         end = min(total, b + pad) if total else b + pad
@@ -1124,9 +1131,12 @@ def vod_clip(body: VodClipIn):
     if many:
         # vários cortes: funciona igual ao VOD completo, só que dentro do trecho (ouve só ele, baixa só os cortes)
         nurl, name, plat, _ = sources.parse_link(url)
+        cn, ct = rules.champ(body.theme)
+        if cn:
+            name, body.theme = cn, ct
         vid = db.insert("vods", {"url": nurl, "name": name, "platform": plat, "added_at": time.time(),
                                  "range_start": a, "range_end": b, "title": f"Trecho {_fmt_t(a)} até {_fmt_t(b)}",
-                                 "theme": body.theme if body.theme in ("gta", "react", "futebol", "rima") else None})
+                                 "theme": body.theme if body.theme in THEMES else None})
         vod.enqueue(vid)
         vod.to_front(vid)                       # você pediu agora: passa na frente dos VODs completos
         plog.info("✂ Procurando os melhores momentos do trecho %s até %s do VOD…", _fmt_t(a), _fmt_t(b))
@@ -1149,7 +1159,10 @@ async def upload_clip(request: Request, name: str, platform: str = "kick", theme
         raise HTTPException(400, "Escreva de qual streamer é o corte.")
     if platform not in PLATFORM_URL:
         platform = "kick"
-    theme = theme if theme in ("gta", "react", "futebol", "rima") else "gta"
+    cn, ct = rules.champ(theme)
+    if cn:
+        name, theme = cn, ct
+    theme = theme if theme in THEMES else "gta"
     up = C.CLIPS_DIR / "enviados"
     up.mkdir(parents=True, exist_ok=True)
     raw = up / f"_recebendo_{int(time.time() * 1000)}{ext}"

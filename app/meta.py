@@ -365,6 +365,9 @@ def youtube_tags(channel, platform, cat, subject=None, theme="gta", team=None):
     plat = PLAT.get(platform, "").lower()
     r = rules.for_channel(channel)
     tags = list(r.get("yt_tags", [])) if r else []
+    if theme in ("podcast", "jogo"):
+        return ", ".join(dict.fromkeys(tags + (["podcast", "cortes de podcast", "shorts"] if theme == "podcast"
+                                                else ["futebol", "melhores momentos", "shorts"])))
     if theme == "rima":
         d = rules.display(channel).lower()
         tags = [t for t in tags if "gta" not in t] + ["batalha de rima", "react batalha de rima", f"{d} reagindo batalha",
@@ -420,9 +423,23 @@ def youtube_tags(channel, platform, cat, subject=None, theme="gta", team=None):
     return ", ".join(out)
 
 
+POD_TITLES = ["O {N} FALOU A REAL SOBRE ISSO 🎙️", "ESSA PARTE DO {N} VALE OURO 🎙️", "OLHA O QUE FALARAM NO {N} 😳",
+              "ESSE TRECHO DO {N} É IMPORTANTE 🎙️", "NINGUÉM TE CONTA ISSO 😳", "PRESTA ATENÇÃO NESSA PARTE 🎙️",
+              "ESSA HISTÓRIA NO {N} 😳", "A RESPOSTA NO {N} FOI ESSA 🎙️"]
+POD_HOOKS = ["ESCUTA ATÉ O FINAL 🎙️", "PRESTA ATENÇÃO NISSO 😳", "ISSO AQUI NINGUÉM TE CONTA", "OLHA O QUE ELE FALOU 😳"]
+JOGO_TITLES = ["QUE LANCE DO {N} ⚽", "O {N} JOGANDO MUITO ⚽", "OLHA ESSE LANCE DO {N} 😳", "A LEITURA VIRA O JOGO ⚽📖",
+               "QUE JOGADA DO {N} ⚽", "MOMENTO DO JOGO DO {N} ⚽"]
+JOGO_HOOKS = ["OLHA ESSE LANCE ⚽", "QUE JOGADA 😳", "ESPERA O FINAL DO LANCE ⚽"]
+
+
 def titles_for(channel, cat, subject, gain=0, theme="gta", fut=None):
     """Títulos possíveis já ajustados pras regras do canal. Retorna (lista, quantos do começo são ligados à cena)."""
     disp = rules.display(channel)
+    if theme in ("podcast", "jogo"):     # podcast/jogo: nada de "reagindo" nem GTA
+        N = disp.upper()
+        base = POD_TITLES if theme == "podcast" else JOGO_TITLES
+        t = [x.replace("{N}", N) for x in base]
+        return [x for x in t if not (rules.is_safe(channel) and rules.UNSAFE.search(x))] or t, len(t)
     if theme == "rima":
         N = disp.upper()
         extra = set(rules.adapt(channel, [], "title"))
@@ -462,6 +479,12 @@ def titles_for(channel, cat, subject, gain=0, theme="gta", fut=None):
 def hooks_for(channel, cat, subject, gain=0, quote="", theme="gta", fut=None):
     """Textos da faixa ajustados pras regras do canal. Retorna (ligados ao corte, outros)."""
     disp = rules.display(channel)
+    if theme in ("podcast", "jogo"):     # a frase mais forte do trecho vira o texto do vídeo
+        N = disp.upper()
+        q = [f'"{quote.strip().upper()}"'] if quote and 8 <= len(quote.strip()) <= 70 and theme == "podcast" else []
+        extra = list((rules.for_channel(channel) or {}).get("hooks", []))
+        base = POD_HOOKS if theme == "podcast" else JOGO_HOOKS
+        return q + extra, [x.replace("{N}", N) for x in base]
     if theme == "rima":
         N = disp.upper()
         extra = set(rules.adapt(channel, [], "hook"))
@@ -516,11 +539,18 @@ def make_meta(channel, platform, url, lines=(), manual=False, gain=0, avoid=(), 
     desc = f"{lead} {do} {Nn} ao vivo no GTA 6 🎮" if theme == "gta" else f"{lead} {do} {Nn} reagindo ao vivo 🎥"
     if theme == "rima":
         desc = f"{Nn} reagindo à batalha de rima ao vivo 🎤🔥"
+    if theme == "podcast":
+        desc = f"Trecho do {Nn} 🎙️"
+    if theme == "jogo":
+        desc = f"Lance do {Nn} ⚽"
     if theme == "futebol":
         desc = f"{Nn} reagindo ao jogo{(' do ' + fut[1].title()) if fut and fut[1] else ''} ao vivo ⚽🔥"
+    if theme in ("podcast", "jogo"):
+        chat_top = None
     if chat_top and not rules.is_safe(channel):   # canais "safe": nada de comentário do chat na legenda
         desc += f'\n💬 O chat: "{chat_top}"'
-    desc += f"\n🔴 Acompanhe {o} {Nn} na {plat}: {url}"
+    if theme not in ("podcast", "jogo"):
+        desc += f"\n🔴 Acompanhe {o} {Nn} na {plat}: {url}"
     if rule and rule.get("mention"):
         desc += f"\n📌 {rule['mention']}"
     name_tag = "#" + re.sub(r"[^a-z0-9_]", "", channel.lower())
@@ -538,6 +568,8 @@ def make_meta(channel, platform, url, lines=(), manual=False, gain=0, avoid=(), 
         team_tag = ["#" + re.sub(r"[^a-z]", "", _norm(fut[1]))] if fut and fut[1] else []
         base = [t for t in base if "gta" not in t.lower() and t.lower() not in ("#fail", "#susto", "#epico")] + \
             team_tag + ["#futebol", "#futebolbrasileiro", "#reacao", "#react", "#gol"]
+    if theme in ("podcast", "jogo"):    # só as hashtags do campeonato (têm que ter a ver com o corte)
+        base = (rule.get("hashtags", []) if rule else []) + (["#podcast", "#cortes"] if theme == "podcast" else ["#futebol"])
     if rules.is_safe(channel):
         drop |= {"#fail", "#gtafail", "#wasted", "#susto", "#wtf"}
     for t in base:

@@ -69,7 +69,7 @@ with _lock:
                   "blurs": "TEXT",
                   "game_x": "REAL", "game_y": "REAL", "game_zoom": "REAL", "game_fit": "INTEGER",
                   "music_file": "TEXT", "music_vol": "REAL", "cap_size": "REAL",
-                  "scene": "TEXT", "part_n": "INTEGER"},   # montagem da tela (câmera/imagens) · parte do react   # música de fundo · tamanho da letra   # parte de baixo                                                   # censuras (borrado/pixelado/tarja)     # estilo escolhido (vazio = automático)
+                  "scene": "TEXT", "part_n": "INTEGER", "cuts": "TEXT"},   # pedaços tirados do meio (editor)   # montagem da tela (câmera/imagens) · parte do react   # música de fundo · tamanho da letra   # parte de baixo                                                   # censuras (borrado/pixelado/tarja)     # estilo escolhido (vazio = automático)
     }
     for table, cols in NEW.items():
         have = {r[1] for r in _conn.execute(f"PRAGMA table_info({table})")}

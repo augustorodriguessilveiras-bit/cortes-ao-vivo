@@ -19,6 +19,7 @@ from pathlib import Path
 from . import db, meta, quality, render, rules, settings, smart, sources, transcribe
 from .recorder import after_insert, clip_paths, extra_fields, listen, part_meta, rel, render_vertical_for
 
+THEMES = ("gta", "react", "futebol", "rima", "podcast", "jogo")
 log = logging.getLogger("vod")
 SR = 8000
 _pending = []                 # fila (o primeiro é o próximo)
@@ -311,7 +312,9 @@ def _process(vod_id):
     if name in ("kick", "twitch", "youtube"):
         name = (light.get("uploader_id") or light.get("channel") or light.get("uploader") or name).lower().replace(" ", "")
     _set(vod_id, title=title[:200], name=name)
-    theme = v.get("theme") if v.get("theme") in ("gta", "react", "futebol", "rima") else sources.guess_theme(light)
+    if rules.theme_of(name):                 # campeonato de podcast/jogo: o tema vem da regra
+        v = dict(v, theme=rules.theme_of(name))
+    theme = v.get("theme") if v.get("theme") in THEMES else sources.guess_theme(light)
     cfg = dict(cfg)
     cfg["before"], cfg["after"], cfg["cooldown"] = settings.window(theme)   # futebol: cortes mais longos
     if theme == "futebol":

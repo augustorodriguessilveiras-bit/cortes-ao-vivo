@@ -162,7 +162,15 @@ def after_insert(clip_id):
 
 
 def effective_trim(c):
-    """Pedaço do vídeo guardado que vira o corte: o que você escolheu no editor > começo/fim esperto > o corte normal."""
+    """Pedaço do vídeo guardado que vira o corte (no máximo o tamanho que o campeonato aceita)."""
+    t = _effective_trim(c)
+    mx = (rules.for_channel(c.get("channel_name")) or {}).get("max_len")
+    if mx and t and t[0] is not None and t[1] is not None and t[1] - t[0] > mx and c.get("trim_end") is None:
+        t = (t[0], t[0] + mx)
+    return t
+
+
+def _effective_trim(c):
     if c.get("trim_start") is not None or c.get("trim_end") is not None:
         return c.get("trim_start"), c.get("trim_end")
     if (c.get("style") == "dinamico" or c.get("theme") == "futebol") and c.get("smart_start") is not None:
@@ -202,9 +210,41 @@ def render_vertical_for(clip_id):
         _render_vertical(clip_id)
 
 
+def keep_segments(ts, te, cuts):
+    """O que sobra de [ts, te] depois de tirar os pedaços (cuts)."""
+    out, a = [], ts
+    for x, y in sorted(cuts or []):
+        x, y = max(ts, x), min(te, y)
+        if y <= x:
+            continue
+        if x - a >= 0.2:
+            out.append((a, x))
+        a = max(a, y)
+    if te - a >= 0.2:
+        out.append((a, te))
+    return out
+
+
+def montage(h, segs, out):
+    """Junta os pedaços que ficaram num vídeo só (o editor 'tirar um pedaço do meio')."""
+    has_a = render.has_audio(h)
+    parts, labels = [], ""
+    for i, (a, b) in enumerate(segs):
+        parts.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
+        if has_a:
+            parts.append(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}]")
+        labels += f"[v{i}]" + (f"[a{i}]" if has_a else "")
+    flt = ";".join(parts) + f";{labels}concat=n={len(segs)}:v=1:a={1 if has_a else 0}[v]" + ("[a]" if has_a else "")
+    render.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(h), "-filter_complex", flt,
+                "-map", "[v]", *(["-map", "[a]"] if has_a else []), *render.venc("master"), *render.AENC,
+                "-movflags", "+faststart", str(out)], timeout=1800)
+    return out
+
+
 def _render_vertical(clip_id):
     c = db.query("SELECT * FROM clips WHERE id=?", (clip_id,))[0]
     h = C.CLIPS_DIR / c["file_h"]
+    mont = None
     v = C.CLIPS_DIR / (c["file_v"] or c["file_h"].replace("_h.mp4", "_v.mp4"))
     thumb = C.CLIPS_DIR / (c["thumb"] or c["file_h"].replace("_h.mp4", ".jpg"))
     tmp = v.with_name(v.stem + ".novo.mp4")
@@ -216,17 +256,26 @@ def _render_vertical(clip_id):
         on = c.get("overlay_on") is None or bool(c.get("overlay_on"))
         caption = (c["overlay"] or "") if on else ""
         trim = effective_trim(c)
+        cuts = json.loads(c["cuts"]) if c.get("cuts") else None
+        if cuts:
+            # você tirou pedaços do meio: junta o que ficou e monta em cima disso
+            _, _, hdur = render.probe(h)
+            ts0, te0 = (trim[0] or 0.0, trim[1] or hdur) if trim else (0.0, hdur)
+            segs = keep_segments(ts0, te0, cuts)
+            if segs and len(segs) > 1 or (segs and (segs[0][0] > ts0 + 0.1 or segs[0][1] < te0 - 0.1)):
+                mont = montage(h, segs, h.with_name(h.stem + ".montado.mp4"))
+                h, trim = mont, None
         dyn = c.get("style") == "dinamico"
         subs_on = bool(c.get("subs_on"))     # legenda só se você ligar no editor (o dinâmico não legenda)
         zoom_on = bool(c["zoom_on"]) if c.get("zoom_on") is not None else dyn
-        words = json.loads(c["words"]) if c.get("words") else None
-        if (subs_on or zoom_on) and words is None and transcribe.available():
+        words = json.loads(c["words"]) if c.get("words") and not mont else None   # com pedaços tirados, o tempo das palavras muda
+        if (subs_on or zoom_on) and words is None and transcribe.available() and not mont:
             r = transcribe.transcribe_words(h)            # corte antigo: ouve agora pra ter as palavras
             if r is not None:
                 words = r[1]
                 db.update("clips", clip_id, {"words": json.dumps(words)})
         zooms = []
-        if zoom_on:
+        if zoom_on and not mont:
             _, _, hdur = render.probe(h)
             ts, te = (trim[0] or 0.0, trim[1] or hdur) if trim else (0.0, hdur)
             zooms = smart.zoom_moments(words, smart.group_words(words), ts, te, c.get("peak_rel"))
@@ -237,7 +286,8 @@ def _render_vertical(clip_id):
                                     trim=trim, cap_win=cap_win, cap_y=c.get("cap_y"), wm_pos=wm_pos,
                                     audio_mode=settings.get("audio_mode"),
                                     subs=words if subs_on else None, sub_y=c.get("sub_y"), zooms=zooms,
-                                    styles=render.pick_styles(clip_id, c.get("cap_style"), c.get("cap_font"), c.get("wm_style")),
+                                    styles=(rules.for_channel(c["channel_name"]) or {}).get("styles")
+                                    or render.pick_styles(clip_id, c.get("cap_style"), c.get("cap_font"), c.get("wm_style")),
                                     blurs=json.loads(c["blurs"]) if c.get("blurs") else None,
                                     game={"x": c.get("game_x"), "y": c.get("game_y"), "zoom": c.get("game_zoom"),
                                           "fit": bool(c.get("game_fit"))},
@@ -263,6 +313,9 @@ def _render_vertical(clip_id):
         log.exception("falha ao refazer o vertical")
         db.update("clips", clip_id, {"rendering": 0, "warn": f"Falhou ao refazer: {str(e)[:200]}"})
         tmp.unlink(missing_ok=True)
+    finally:
+        if mont:
+            safe_unlink(mont)
 
 
 class ChannelWorker(threading.Thread):
@@ -476,7 +529,7 @@ class ChannelWorker(threading.Thread):
         self._theme_at = time.time()
         try:
             info = info or sources.resolve(self.url, "worst")
-            new = sources.guess_theme(info)
+            new = rules.theme_of(self.name) or sources.guess_theme(info)
             self._title_theme = new
             if time.time() < self.foot_until and self.theme in ("futebol", "rima"):   # a fala diz o que ele está vendo
                 new = self.theme

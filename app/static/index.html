@@ -197,6 +197,16 @@ details.meta[open] summary{margin-bottom:6px}
 #edCanvas{width:300px;height:533px;border-radius:12px;background:#000;cursor:grab;touch-action:none;max-width:100%}
 #edCanvas.drag{cursor:grabbing}
 .edctl{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.cutbox{border:1px dashed var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.timeline .cutblk{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,rgba(255,60,60,.55) 0 5px,rgba(120,0,0,.55) 5px 10px);pointer-events:none;border-radius:3px}
+.edtabs{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:-18px;z-index:2;background:var(--panel);padding:8px 0;border-bottom:1px solid var(--line)}
+.edtabs button{border-radius:999px;padding:7px 13px;font-size:13px}
+.edtabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.edpanel{display:flex;flex-direction:column;gap:10px}
+.edpanel[hidden]{display:none}
+.edfoot{position:sticky;bottom:-18px;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);z-index:2}
+#editModal .box{max-width:1180px}
+.edprev{position:sticky;top:0}
 .edctl h3{margin:8px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--accent2)}
 .edctl input[type=range]{width:100%;accent-color:var(--accent)}
 .edrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
@@ -346,7 +356,7 @@ details.meta[open] summary{margin-bottom:6px}
       <input type="text" id="upName" list="upNames" placeholder="De qual streamer? (ex: orenatovicente)" autocomplete="off" style="max-width:280px">
       <datalist id="upNames"></datalist>
       <select id="upPlat"><option value="kick">Kick</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option></select>
-      <select id="upTheme"><option value="gta">GTA</option><option value="futebol">⚽ Futebol (reagindo a jogo)</option><option value="rima">🎤 Batalha de rima (react)</option><option value="react">React (vídeo, filme, outro jogo)</option></select>
+      <select id="upTheme"><option value="gta">GTA</option><option value="futebol">⚽ Futebol (reagindo a jogo)</option><option value="rima">🎤 Batalha de rima (react)</option><option value="react">React (vídeo, filme, outro jogo)</option><option value="podcast">🎙 Podcast / entrevista</option><optgroup label="🏆 Campeonatos de podcast / jogo"><option value="camp:gigacast">🎙 Gigacast (podcast)</option><option value="camp:investidorsardinha">🎙 Investidor Sardinha (podcast)</option><option value="camp:amazongalo">⚽ Amazon x Galo (Atlético x Vasco)</option></optgroup></select>
       <button class="primary" id="upBtn">📤 Enviar</button>
     </div>
     <div id="upProg" class="muted" hidden></div>
@@ -356,7 +366,7 @@ details.meta[open] summary{margin-bottom:6px}
       <input type="text" id="tcFrom" placeholder="De (ex: 3:13:00)" autocomplete="off" style="max-width:140px;min-width:110px;flex:0 1 140px">
       <input type="text" id="tcTo" placeholder="Até (ex: 3:15:00)" autocomplete="off" style="max-width:140px;min-width:110px;flex:0 1 140px">
       <select id="tcCount"><option value="1">1 corte (o trecho todo)</option><option value="0">Vários cortes (todos os momentos bons do trecho)</option></select>
-      <select id="tcTheme"><option value="auto">Tema: automático</option><option value="gta">GTA</option><option value="futebol">⚽ Futebol (reagindo a jogo)</option><option value="rima">🎤 Batalha de rima (react)</option><option value="react">React / outros</option></select>
+      <select id="tcTheme"><option value="auto">Tema: automático</option><option value="gta">GTA</option><option value="futebol">⚽ Futebol (reagindo a jogo)</option><option value="rima">🎤 Batalha de rima (react)</option><option value="react">React / outros</option><option value="podcast">🎙 Podcast / entrevista</option><optgroup label="🏆 Campeonatos de podcast / jogo"><option value="camp:gigacast">🎙 Gigacast (podcast)</option><option value="camp:investidorsardinha">🎙 Investidor Sardinha (podcast)</option><option value="camp:amazongalo">⚽ Amazon x Galo (Atlético x Vasco)</option></optgroup></select>
       <button class="primary" id="tcBtn">✂ Cortar esse trecho</button>
     </div>
     <div id="tcInfo" class="muted"></div>
@@ -478,6 +488,12 @@ details.meta[open] summary{margin-bottom:6px}
         <div class="edrow"><button class="small" id="edSetS">⟦ Começar aqui</button><button class="small" id="edSetE">Terminar aqui ⟧</button><span>Duração: <b id="edDur" style="color:var(--text)"></b></span></div>
         <div class="edrow"><button class="small" id="edMoreS">⏪ +5s antes</button><button class="small" id="edMoreE">+5s depois ⏩</button><button class="small" id="edCoreBack">Voltar pro corte normal</button></div>
         <div class="muted" id="edPadInfo" style="font-size:12px"></div>
+        <div class="cutbox">
+          <b>✂ Tirar um pedaço do meio</b>
+          <div class="muted" style="font-size:12px">Toque o vídeo, pare onde começa a parte que você não quer e aperte <b>⟦ Início</b>. Depois pare onde ela termina e aperte <b>Fim ⟧ e tirar</b>. O resto é juntado sozinho.</div>
+          <div class="edrow"><button class="small" id="cutA">⟦ Início do pedaço</button><button class="small primary" id="cutB">Fim ⟧ e tirar</button><span id="cutInfo"></span></div>
+          <div id="cutList" class="bzlist"></div>
+        </div>
 
         <h3>💬 Legenda e zoom</h3>
         <label class="switch"><input type="checkbox" id="edSubs"> Legenda palavra por palavra (desligada normalmente; só se quiser nesse corte)</label>
@@ -935,7 +951,7 @@ function renderClips(force){
       ${c.rules ? ruleBox(c) : ""}
       <div class="reasons">${esc(c.reasons)}</div>
       ${c.blurs && c.blurs !== "[]" ? `<div class="fmt">🔞 Com censura (${JSON.parse(c.blurs).length}) no vídeo vertical</div>` : ""}
-      <div class="fmt">${c.theme === "react" ? "📺 Tema: react / outros" : c.theme === "futebol" ? "⚽ Tema: futebol (reagindo a jogo)" : c.theme === "rima" ? "🎤 Tema: batalha de rima (react)" : "🎮 Tema: GTA 6"}</div>
+      <div class="fmt">${c.theme === "react" ? "📺 Tema: react / outros" : c.theme === "futebol" ? "⚽ Tema: futebol (reagindo a jogo)" : c.theme === "rima" ? "🎤 Tema: batalha de rima (react)" : c.theme === "podcast" ? "🎙 Tema: podcast" : c.theme === "jogo" ? "⚽ Tema: jogo (lances)" : "🎮 Tema: GTA 6"}</div>
       ${c.layout_used ? `<div class="fmt">📐 Formato: ${{ cam: "câmera em cima + gameplay", full: "tela cheia (full cam)", game: "só gameplay" }[c.layout_used] || c.layout_used}${(c.layout || "auto") === "auto" ? " (automático)" : ""}</div>` : ""}
       ${c.audio_info ? `<div class="fmt">🔊 ${esc(c.audio_info)}</div>` : ""}
       ${c.dup ? `<div class="warn">♻ Parece o mesmo momento do corte "${esc((c.dup.title || "").slice(0, 60))}" (${esc(c.dup.status)}). Cuidado pra não postar duas vezes.</div>` : ""}
@@ -1127,6 +1143,8 @@ function openEditor(c){
   try { ED.blurs = c.blurs ? JSON.parse(c.blurs) : []; } catch { ED.blurs = []; }
   ED.bsel = null; renderBz();
   ED.capSize = c.cap_size || 1; syncCapSize();
+  try { ED.cuts = c.cuts ? JSON.parse(c.cuts) : []; } catch { ED.cuts = []; }
+  ED.cutA = null;
   try { ED.scene = c.scene ? JSON.parse(c.scene) : {}; } catch { ED.scene = {}; }
   ED.scene.imgs = ED.scene.imgs || [];
   ED.mode = c.layout === "full" ? "full" : c.layout === "cam" ? (ED.scene.bot === "imgs" ? "imgs" : "cam") : c.layout === "game" ? "cam" : "auto";
@@ -1296,12 +1314,35 @@ function closeEditor(force){
   if (!force && ED.changed && !confirm("Você mexeu no corte e ainda não salvou. Fechar e perder as mudanças?\n\n(Pra guardar, cancele e aperte 🎬 Salvar e refazer o vídeo)")) return;
   ED.changed = false; edAudio.pause(); cancelAnimationFrame(ED.raf); if (ED.v){ ED.v.pause(); ED.v.removeAttribute("src"); ED.v.load(); } ED.v = null; $("#editModal").hidden = true; }
 function clipLen(){ return Math.max(0.5, (ED.te ?? 0) - ED.ts); }
+function cutsIn(){ return (ED.cuts || []).filter(([a, b]) => b > ED.ts && a < ED.te); }
+function keptLen(){ return clipLen() - cutsIn().reduce((n, [a, b]) => n + (Math.min(b, ED.te) - Math.max(a, ED.ts)), 0); }
+function renderCuts(){
+  const tl = $("#edTl"); tl.querySelectorAll(".cutblk").forEach(e => e.remove());
+  if (!ED.dur) return;
+  for (const [a, b] of ED.cuts || []){
+    const d = document.createElement("div"); d.className = "cutblk";
+    Object.assign(d.style, { left: `${(a / ED.dur * 100).toFixed(2)}%`, width: `${((b - a) / ED.dur * 100).toFixed(2)}%` }); tl.appendChild(d);
+  }
+  $("#cutList").innerHTML = (ED.cuts || []).map(([a, b], i) => `<div class="edrow">🗑 Tirado: <b style="color:var(--text)">${fmtT(a)} até ${fmtT(b)}</b> (${(b - a).toFixed(1)}s) <button class="small" data-uncut="${i}">Desfazer</button></div>`).join("");
+  $("#cutInfo").textContent = ED.cutA != null ? `Início marcado em ${fmtT(ED.cutA)}. Agora pare no fim do pedaço.` : "";
+}
+$("#cutA").onclick = () => { if (!ED.v) return; ED.cutA = ED.v.currentTime; renderCuts(); };
+$("#cutB").onclick = () => {
+  if (!ED.v) return; if (ED.cutA == null) return toast("Primeiro marque o ⟦ Início do pedaço.");
+  let a = ED.cutA, b = ED.v.currentTime; if (b < a) [a, b] = [b, a];
+  if (b - a < 0.3) return toast("O pedaço ficou curto demais. Ande o vídeo até o fim da parte que quer tirar.");
+  ED.cuts = [...(ED.cuts || []), [+a.toFixed(2), +b.toFixed(2)]].sort((x, y) => x[0] - y[0]);
+  ED.cutA = null; syncEditor(); toast(`Pedaço de ${(b - a).toFixed(1)}s tirado. Aperte ▶ Tocar pra ver como ficou.`);
+};
+$("#cutList").addEventListener("click", e => { const b = e.target.closest("[data-uncut]"); if (!b) return; ED.cuts.splice(+b.dataset.uncut, 1); syncEditor(); });
 function syncEditor(){
   if (!ED.dur) return;
   const L = clipLen();
   ED.ca = Math.min(Math.max(0, ED.ca), L - 0.5); ED.cb = Math.max(ED.cb, ED.ca + 0.5);
   $("#edTs").value = ED.ts; $("#edTe").value = ED.te; $("#edTsO").textContent = fmtT(ED.ts); $("#edTeO").textContent = fmtT(ED.te);
-  $("#edDur").textContent = `${L.toFixed(1)} s`;
+  const K = keptLen();
+  $("#edDur").textContent = K < L - 0.05 ? `${K.toFixed(1)} s (tirando os pedaços)` : `${L.toFixed(1)} s`;
+  renderCuts();
   for (const id of ["edCa", "edCb"]){ $("#" + id).max = L.toFixed(1); }
   $("#edCa").value = ED.ca; $("#edCb").value = Math.min(ED.cb, L);
   $("#edCaO").textContent = `${ED.ca.toFixed(1)} s`; $("#edCbO").textContent = ED.cb >= L - 0.05 ? "no fim" : `${ED.cb.toFixed(1)} s`;
@@ -1319,6 +1360,7 @@ function syncEditor(){
 function edLoop(){
   const v = ED.v; if (!v) return;
   if (v.readyState >= 2 && ED.dur){
+    if (!v.paused){ const cut = (ED.cuts || []).find(([a, b]) => v.currentTime >= a && v.currentTime < b - 0.05); if (cut) v.currentTime = cut[1]; }
     if (!v.paused && v.currentTime >= ED.te){ v.pause(); edMusicPlay(false); v.currentTime = ED.ts; $("#edPlay").textContent = "▶ Tocar"; }
     const rel = v.currentTime - ED.ts, inWin = rel >= ED.ca && rel <= ED.cb;
     const c = ED.c, lay = edLayout(), cv = $("#edCanvas");
@@ -1331,6 +1373,25 @@ function edLoop(){
   }
   ED.raf = requestAnimationFrame(edLoop);
 }
+(function edTabs(){
+  const ctl = document.querySelector(".edctl"), TABS = [["cortar", "✂ Cortar"], ["texto", "✏️ Texto"], ["tela", "📐 Tela"], ["estilo", "🎨 Estilo"], ["audio", "🎵 Música"], ["censura", "🔞 Censura"]];
+  const which = h => { const t = h.textContent;
+    return t.includes("Cortar") ? "cortar" : t.includes("Legenda") || t.includes("Texto") ? "texto" : t.includes("Montagem") || t.includes("Parte de baixo") ? "tela"
+      : t.includes("Música") ? "audio" : t.includes("Censura") ? "censura" : "estilo"; };
+  const panels = Object.fromEntries(TABS.map(([k]) => { const d = document.createElement("div"); d.className = "edpanel"; d.dataset.tab = k; return [k, d]; }));
+  const bar = document.createElement("div"); bar.className = "edtabs";
+  bar.innerHTML = TABS.map(([k, n]) => `<button class="small" data-edtab="${k}">${n}</button>`).join("");
+  const kids = [...ctl.children], start = kids.findIndex(e => e.tagName === "H3"), foot = kids.findIndex(e => e.querySelector && e.querySelector("#edSave"));
+  let cur = "cortar";
+  kids.slice(start, foot).forEach(e => { const h = e.tagName === "H3" ? e : (e.id === "edWmBox" ? e.querySelector("h3") : null); if (h) cur = which(h); panels[cur].appendChild(e); });
+  const footer = document.createElement("div"); footer.className = "edfoot"; kids.slice(foot).forEach(e => footer.appendChild(e));
+  ctl.insertBefore(bar, ctl.children[start] || null);
+  TABS.forEach(([k]) => ctl.insertBefore(panels[k], bar.nextSibling ? null : null) || ctl.appendChild(panels[k]));
+  ctl.appendChild(footer);
+  const show = k => { TABS.forEach(([t]) => panels[t].hidden = t !== k); bar.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.edtab === k)); };
+  bar.addEventListener("click", e => { const b = e.target.closest("[data-edtab]"); if (b) show(b.dataset.edtab); });
+  show("cortar"); window.edShowTab = show;
+})();
 $("#edClose").onclick = () => closeEditor();
 ["input", "change"].forEach(ev => $("#editModal").addEventListener(ev, () => { if (ED.c) ED.changed = true; }));
 $("#edCanvas").addEventListener("pointerup", () => { if (ED.drag && ED.c) ED.changed = true; }, true);
@@ -1431,7 +1492,7 @@ async function saveEditor(reset){
   const c = ED.c; if (!c) return;
   const body = reset
     ? { trim_start: null, trim_end: null, cap_start: null, cap_end: null, cap_y: null, wm_x: null, wm_y: null, subs_on: null, zoom_on: null, sub_y: null,
-        cap_style: null, cap_font: null, wm_style: null, blurs: null, game_x: null, game_y: null, game_zoom: null, game_fit: null, cap_size: null, layout: "auto", scene: null }
+        cap_style: null, cap_font: null, wm_style: null, blurs: null, game_x: null, game_y: null, game_zoom: null, game_fit: null, cap_size: null, layout: "auto", scene: null, cuts: null }
     : { ...(Math.abs(ED.ts - ED.ts0) < 0.05 && Math.abs(ED.te - ED.te0) < 0.05
           ? { trim_start: null, trim_end: null }          // não mexeu: continua seguindo o estilo do corte
           : { trim_start: +ED.ts.toFixed(2), trim_end: +ED.te.toFixed(2) }),
@@ -1440,6 +1501,7 @@ async function saveEditor(reset){
         game_x: ED.game.x != null ? +ED.game.x.toFixed(4) : null, game_y: ED.game.y != null ? +ED.game.y.toFixed(4) : null,
         game_zoom: ED.game.zoom && ED.game.zoom > 1.001 ? +(+ED.game.zoom).toFixed(3) : null, game_fit: ED.game.fit ? true : null,
         layout: ED.mode === "imgs" ? "cam" : ED.mode,
+        cuts: cutsIn().length ? cutsIn() : null,
         scene: ED.mode === "full" ? null : { ...ED.scene, bot: ED.mode === "imgs" ? "imgs" : "video", imgs: ED.mode === "imgs" ? ED.scene.imgs.filter(Boolean) : [] },
         cap_size: Math.abs((ED.capSize || 1) - 1) > 0.01 ? +(+ED.capSize).toFixed(2) : null, music_vol: +(+ED.musicVol).toFixed(2),
         blurs: (ED.blurs || []).map(b => ({ x: +b.x.toFixed(4), y: +b.y.toFixed(4), w: +b.w.toFixed(4), h: +b.h.toFixed(4), t0: b.t0 ?? 0, t1: (b.t1 ?? 9999) >= clipLen() - 0.05 ? 9999 : b.t1, kind: b.kind || "blur" })),

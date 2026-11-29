@@ -102,8 +102,60 @@ RULES = {
                   "Não vale corte feito só com IA: revise e edite antes de postar.",
                   "Proibido marca/link de casa de aposta ou afiliado no vídeo, na legenda ou na bio."],
     },
+    # ---- campeonatos de podcast / jogo (não é live: você cola o link do vídeo e escolhe o campeonato)
+    "gigacast": {
+        "label": "Campeonato Gigacast (podcast)",
+        "display": "Gigacast",
+        "theme": "podcast",
+        "title_tag": "#gigacast",                    # obrigatória no título
+        "mention": "@giga.cast",
+        "hashtags": ["#gigacast", "#podcast"],
+        "yt_tags": ["gigacast", "giga cast", "cortes gigacast", "podcast"],
+        "max_len": 120,
+        "notes": ["Só vale o episódio liberado no campeonato (apenas 1 episódio pode ser cortado).",
+                  "#gigacast no título e marcar @giga.cast em todos os cortes.",
+                  "Corte de até 2 minutos, vertical (Reels, TikTok, Shorts).",
+                  "Nada fora de contexto, nada de fake react, sem links de afiliado.",
+                  "Não pode repetir o mesmo vídeo na mesma plataforma. Revise e edite: corte só de IA não vale."],
+    },
+    "investidorsardinha": {
+        "label": "Campeonato Investidor Sardinha (podcast)",
+        "display": "Investidor Sardinha",
+        "theme": "podcast",
+        "title_tag": "#investidorsardinha",
+        "mention": "@oraulsena",                     # TikTok e Instagram (no YouTube: @investidorsardinha)
+        "hashtags": ["#investidorsardinha", "#financas", "#investimentos"],
+        "yt_tags": ["investidor sardinha", "raul sena", "cortes investidor sardinha", "investimentos", "finanças"],
+        "safe": True,
+        "notes": ["Só trechos dos vídeos da planilha do campeonato.",
+                  "Marcar @oraulsena (TikTok/Instagram) ou @investidorsardinha (YouTube) e usar #investidorsardinha.",
+                  "Proibido divulgar bets, cassino, pirâmide ou link de afiliado no perfil enquanto tiver os cortes.",
+                  "Não pode dividir o mesmo trecho em vários vídeos sem sentido nem repetir o corte com mudança pequena.",
+                  "Não pegar vídeos que ele mesmo postou. Revise e edite: corte só de IA não vale."],
+    },
+    "amazongalo": {
+        "label": "Campeonato Amazon x Galo",
+        "display": "Galo",
+        "theme": "jogo",
+        "title_tag": "#publi #amazonbrasil",
+        "mention": "@amazonbrasil",
+        "hashtags": ["#amazonbrasil", "#publi", "#galo", "#atleticomineiro"],
+        "yt_tags": ["atlético mineiro", "galo", "atlético x vasco", "amazon brasil", "a leitura vira o jogo"],
+        "safe": True,
+        "max_len": 60,                               # lances curtos
+        "styles": ("branco", "classica", "escuro"),  # sem azul, vermelho ou amarelo no que você coloca
+        "hooks": ["A LEITURA VIRA O JOGO 📖⚽", "QUE LANCE DO GALO ⚽", "O GALO VIROU O JOGO ⚽"],
+        "notes": ["Só o jogo Atlético Mineiro x Vasco (29/11). Postar até 02/12 às 19:30.",
+                  "O patrocínio da Amazon na camisa do Galo tem que aparecer pelo menos 5 segundos (de preferência 3 jogadores).",
+                  "#amazonbrasil e #publi em todos os cortes e marcar @amazonbrasil.",
+                  "Sem azul, vermelho ou amarelo no texto/legenda/fundo que você colocar. Sem outras marcas.",
+                  "Lances curtos. Não zoar o Vasco, sem palavrão, sem crianças/torcedores em destaque, sem bebida.",
+                  "Bônus de R$3.000 pro melhor edit com o tema \"A Leitura Vira o Jogo\"."],
+    },
 }
-ALIASES = {"paulinholoko": "paulinholokobr", "paulinhooloko": "paulinholokobr", "paulinho": "paulinholokobr",
+CHAMPS = ("gigacast", "investidorsardinha", "amazongalo")    # escolhidos no painel (não vêm de um canal de live)
+ALIASES = {"gigacastoficial": "gigacast", "gigacastpodcast": "gigacast", "oraulsena": "investidorsardinha",
+           "raulsena": "investidorsardinha", "paulinholoko": "paulinholokobr", "paulinhooloko": "paulinholokobr", "paulinho": "paulinholokobr",
            "paulinhoololoko": "paulinholokobr", "renatovicente": "orenatovicente", "mitsuke01": "mitsuke", "yayah": "yayahuz", "luan": "luanz7",
            "sofia": "sofiaespanha", "sofiaespanhaoficial": "sofiaespanha"}
 
@@ -128,6 +180,17 @@ def key_for(name):
     if k in RULES:
         return k
     return ALIASES.get(k) if ALIASES.get(k) in RULES else None
+
+
+def champ(theme_in):
+    """'camp:gigacast' (escolhido no painel) -> ('gigacast', 'podcast'). Senão (None, None)."""
+    k = (theme_in or "")[5:] if (theme_in or "").startswith("camp:") else None
+    return (k, RULES[k].get("theme")) if k in RULES else (None, None)
+
+
+def theme_of(name):
+    r = for_channel(name)
+    return r.get("theme") if r else None
 
 
 def more_clips(name):

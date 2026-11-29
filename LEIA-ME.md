@@ -186,6 +186,10 @@ Só os seus aparelhos conseguem abrir.
   corta o react inteiro em partes seguidas de ~2min30 (PARTE 1, PARTE 2...), sem pular nada. Liga/desliga e tamanho em ⚙ Ajustes.
 - **📐 Montagem da tela:** no ✂ Editar corte: Automático, Câmera + vídeo, Só a câmera ou Câmera + imagens (1 ou 2 imagens
   suas embaixo, lado a lado). Arraste a câmera e as imagens na prévia, e ajuste o tamanho e o zoom da câmera.
+- **✂ Editor em abas:** Cortar · Texto · Tela · Estilo · Música · Censura. Em "Cortar" dá pra **tirar um pedaço do meio**
+  (⟦ Início do pedaço → Fim ⟧ e tirar); o resto é juntado sozinho.
+- **🏆 Campeonatos de podcast/jogo:** em Enviar / Trecho, no tema, escolha Gigacast, Investidor Sardinha ou Amazon x Galo.
+  O programa usa as regras dele (hashtag no título, @ pra marcar, tamanho máximo, cores permitidas).
 - **🔞 Censura:** no ✂ Editar corte, "+ Censurar uma parte" põe um quadrado borrado, pixelado ou tarja preta onde você
   arrastar, no tempo que escolher (vários por corte). Fica por baixo do título e da marca d'água. Vale no vertical.
 - **📤 Enviar um corte seu:** manda um trecho que você cortou e ele sai no mesmo formato dos automáticos.
