@@ -432,6 +432,13 @@ details.meta[open] summary{margin-bottom:6px}
     <label>Tamanho de cada parte do react ⚽ <input type="range" id="fut_part_len" min="120" max="240" step="10"><output></output></label>
     <label>Intervalo mínimo entre cortes <input type="range" id="gap" min="15" max="180" step="5"><output></output></label>
     <label><input type="checkbox" id="live_speech"> Ouvir a fala das lives pra achar mais momentos</label>
+    <details class="ytck"><summary>▶ YouTube bloqueou? ("confirme que você não é um robô")</summary>
+      <div class="muted" style="font-size:12.5px;line-height:1.5">O programa já tenta sozinho usar o login do seu navegador. Se ainda der erro:<br>
+      1. No <b>Chrome</b>, instale a extensão <b>"Get cookies.txt LOCALLY"</b>.<br>
+      2. Abra o <b>youtube.com</b> logado na sua conta, clique na extensão e em <b>Export</b> (salva um arquivo .txt).<br>
+      3. Envie esse arquivo aqui: <input type="file" id="ckFile" accept=".txt"> <button class="small danger" id="ckDel">Apagar cookies</button><br>
+      ⚠ Esse arquivo é o login da sua conta: não mande pra ninguém. Ele fica só no seu computador.</div>
+    </details>
     <label><input type="checkbox" id="vod_listen_all"> Ouvir a fala do VOD inteiro (mais preciso, demora mais)</label>
     <label>Máx. cortes por VOD <input type="range" id="vod_max" min="3" max="40" step="1"><output></output></label>
     <label>VODs ao mesmo tempo <input type="range" id="vod_parallel" min="1" max="3" step="1"><output></output></label>
@@ -1056,6 +1063,13 @@ async function loadChanTabs(){
     rows.map(r => `<button data-ch="${esc(r.name)}" class="${filt.channel === r.name ? "on" : ""}">${esc(r.label)}<span class="n">${r.n}</span></button>`).join("");
   if ($("#chanTabs").innerHTML !== html) $("#chanTabs").innerHTML = html;
 }
+$("#ckFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { const r = await fetch("/api/cookies", { method: "POST", body: f }); const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || "Não deu pra enviar."); toast("Cookies do YouTube salvos! Tente o vídeo de novo."); }
+  catch (err) { toast(err.message, 6000); }
+};
+$("#ckDel").onclick = async () => { await fetch("/api/cookies", { method: "DELETE" }); toast("Cookies apagados."); };
 $("#chanTabs").onclick = e => {
   const b = e.target.closest("[data-ch]"); if (!b) return;
   filt.channel = b.dataset.ch; try { localStorage.setItem("chanTab", filt.channel); } catch {}

@@ -49,8 +49,31 @@ class _Quiet:
     def error(self, msg): log.debug(msg)
 
 
-def _ydl(fmt):
-    return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "format": fmt, "noplaylist": True, "logger": _Quiet()})
+COOKIES = None          # arquivo cookies.txt enviado no painel (dados/cookies.txt)
+_browser = {"ok": None}  # navegador cujo login funcionou com o YouTube
+BROWSERS = ("firefox", "edge", "chrome", "brave", "opera", "vivaldi")
+
+
+def _cookie_file():
+    from . import config as C
+    f = C.DATA_DIR / "cookies.txt"
+    return f if f.exists() and f.stat().st_size > 50 else None
+
+
+def _ydl(fmt, browser=None):
+    opts = {"quiet": True, "no_warnings": True, "format": fmt, "noplaylist": True, "logger": _Quiet()}
+    if browser:
+        opts["cookiesfrombrowser"] = (browser,)
+    elif _cookie_file():
+        opts["cookiefile"] = str(_cookie_file())
+    elif _browser["ok"]:
+        opts["cookiesfrombrowser"] = (_browser["ok"],)
+    return yt_dlp.YoutubeDL(opts)
+
+
+def _is_bot_block(e):
+    t = str(e).lower()
+    return "not a bot" in t or "sign in to confirm" in t or "cookies" in t and "youtube" in t
 
 
 def ffmpeg_inputs(info):
@@ -75,7 +98,24 @@ def resolve(url, quality="best"):
     Retorna o info do yt-dlp (com is_live, duration, uploader, title...).
     """
     fmt = "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b" if quality == "best" else "worst*[acodec!=none]/worst"
-    return _ydl(fmt).extract_info(url, download=False)
+    try:
+        return _ydl(fmt).extract_info(url, download=False)
+    except Exception as e:
+        if not _is_bot_block(e):
+            raise
+        # o YouTube pediu login ("confirme que não é um robô"): usa o login do navegador do computador
+        for b in BROWSERS:
+            try:
+                info = _ydl(fmt, b).extract_info(url, download=False)
+                if _browser["ok"] != b:
+                    log.info("▶ YouTube: usando o login do navegador %s pra abrir os vídeos.", b)
+                _browser["ok"] = b
+                return info
+            except Exception:
+                continue
+        raise RuntimeError("O YouTube pediu pra confirmar que não é um robô. Abra o YouTube no Firefox (ou outro navegador) "
+                           "logado na sua conta e tente de novo. Se continuar, envie o arquivo de cookies em ⚙ Ajustes → "
+                           "YouTube bloqueou?") from None
 
 
 GTA_WORDS = ("gta", "grand theft", "leonida", "vice city", " rp ")

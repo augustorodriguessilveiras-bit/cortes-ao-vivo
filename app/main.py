@@ -402,6 +402,23 @@ def _clip_cols():
     return CLIP_COLS
 
 
+@app.post("/api/cookies")
+async def cookies_upload(request: Request):
+    """Arquivo cookies.txt do YouTube (pra quando o YouTube pede 'confirme que não é um robô')."""
+    data = await request.body()
+    txt = data.decode("utf-8", "ignore")
+    if "youtube.com" not in txt and ".google.com" not in txt:
+        raise HTTPException(400, "Esse arquivo não parece ser o cookies.txt do YouTube. Exporte de novo com a extensão, com o YouTube aberto.")
+    (C.DATA_DIR / "cookies.txt").write_text(txt, encoding="utf-8")
+    return {"ok": True}
+
+
+@app.delete("/api/cookies")
+def cookies_delete():
+    procs.safe_unlink(C.DATA_DIR / "cookies.txt")
+    return {"ok": True}
+
+
 @app.get("/api/clips/canais")
 def clip_channels(status: str = ""):
     """Abas por streamer: quantos cortes cada um tem nessa aba (Novos, Aprovados...)."""
