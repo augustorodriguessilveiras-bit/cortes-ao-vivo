@@ -283,7 +283,7 @@ def _render_vertical(clip_id):
         wm_pos = (c["wm_x"], c["wm_y"]) if c.get("wm_x") is not None and c.get("wm_y") is not None else None
         used = render.make_vertical(h, tmp, thumb, cam=c["cam"], caption=caption,
                                     cap_secs=settings.get("ov_secs"), layout=c.get("layout") or "auto", watermark=wm,
-                                    trim=trim, cap_win=cap_win, cap_y=c.get("cap_y"), wm_pos=wm_pos,
+                                    trim=trim, cap_win=cap_win, cap_y=c.get("cap_y"), wm_pos=wm_pos, wm_scale=c.get("wm_size") or 1.0,
                                     audio_mode=settings.get("audio_mode"),
                                     subs=words if subs_on else None, sub_y=c.get("sub_y"), zooms=zooms,
                                     styles=(rules.for_channel(c["channel_name"]) or {}).get("styles")

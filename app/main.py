@@ -791,6 +791,7 @@ class EditIn(BaseModel):
     cap_style: str | None = None      # "auto" ou vazio = varia sozinho
     cap_font: str | None = None
     wm_style: str | None = None
+    wm_size: float | None = None      # tamanho da marca d'água / Lower (1 = normal)
 
 
 @app.post("/api/clips/{clip_id}/edit")

@@ -942,7 +942,7 @@ def _above_caption(vw, vh, layout, cam, cap_h, cap_y, item_h, gap=8, scene=None)
 
 def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout="auto", watermark=None,
                   trim=None, cap_win=None, cap_y=None, wm_pos=None, audio_mode="auto", subs=None, sub_y=None, zooms=None,
-                  styles=None, blurs=None, game=None, cap_scale=1.0, music=None, scene=None):
+                  styles=None, blurs=None, game=None, cap_scale=1.0, music=None, scene=None, wm_scale=1.0):
     """
     Monta o vertical. layout: 'auto' (decide sozinho), 'cam', 'full' ou 'game'. Retorna o formato usado.
     trim: (início, fim) em segundos dentro do corte · cap_win: (aparece, some) do texto, contando do início do corte
@@ -987,7 +987,8 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         wm_args, (lw, lh) = lower_input(watermark, dur)
         info = lower_info(watermark)
         full_design = lh / lw > 1.2      # feito pra tela inteira em pé: mantém o tamanho do desenho original
-        tw = W * info["wfrac"] if full_design else W * 0.86
+        wm_scale = max(0.3, min(1.6, float(wm_scale or 1.0)))
+        tw = min(W, (W * info["wfrac"] if full_design else W * 0.86) * wm_scale)
         th = tw * info["box"][3] / max(1, info["box"][2])
         if wm_pos:
             wx, wy = wm_pos
@@ -996,7 +997,7 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         wm_pre, wm_y, wm_xc = lower_filter(info, tw), int(H * wy - th / 2), W * wx
         wm_idx = 2 if cap_h else 1
     elif watermark:
-        _, wm_h = watermark_png(watermark, wm_png, W, frac=0.052, style=wm_style)   # grande o bastante pra ler no celular
+        _, wm_h = watermark_png(watermark, wm_png, W, frac=0.052 * max(0.3, min(1.6, float(wm_scale or 1.0))), style=wm_style)   # grande o bastante pra ler no celular
         wx, wy = wm_pos if wm_pos else (0.5, 0.80)
         wm_idx, wm_y, wm_xc = (2 if cap_h else 1), int(H * wy) - wm_h // 2, W * wx
         wm_args = ["-loop", "1", "-t", f"{dur:.2f}", "-i", str(wm_png)]

@@ -547,6 +547,7 @@ details.meta[open] summary{margin-bottom:6px}
         <div id="edWmBox">
           <h3>💧 Marca d'água</h3>
           <div class="stysel"><select id="edWmStyle" aria-label="Estilo da marca d'água"></select></div>
+          <div class="edrow"><label>🔡 Tamanho <input type="range" id="edWmSize" min="0.4" max="1.5" step="0.05"></label><output id="edWmSizeO"></output><button class="small" id="edWmSizeR">Normal</button></div>
           <div class="edrow">Lugar: <button class="small" data-wmy="0.06">Em cima</button><button class="small" data-wmy="0.5">Meio</button><button class="small" data-wmy="0.8">Padrão (embaixo)</button><button class="small" data-wmy="0.93">Bem embaixo</button></div>
         </div>
 
@@ -634,10 +635,10 @@ function drawCaption(ctx, text, W, yCenter, alpha = 1, H = Infinity, sty = null,
   return { x: 0, y: top, w: W, h: bh };
 }
 // Selo da marca d'água (mesmo tamanho do vídeo final: 5,2% da largura)
-function drawWatermark(ctx, text, W, H, xc, yc, wmKey){
+function drawWatermark(ctx, text, W, H, xc, yc, wmKey, scale = 1){
   const st = ((ST.styles || {}).wm || {})[wmKey] || { bg: "rgba(0,0,0,.65)", fg: "#ffffff", font: "classica" };
   if (st.upper) text = text.toUpperCase();
-  const size = Math.max(10, Math.round(W * 0.052));
+  const size = Math.max(6, Math.round(W * 0.052 * (+scale || 1)));
   ctx.save(); ctx.font = st.font === "classica" ? `700 ${size}px "Segoe UI",Arial,sans-serif` : `${size}px ${FONT_CSS[st.font] || FONT_CSS.classica}`;
   const tw = ctx.measureText(text).width, padX = size * 0.7, padY = size * 0.38;
   const w = tw + padX * 2, h = size * 1.2 + padY * 2;
@@ -705,14 +706,14 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
   let wmRect = null;
   if (opts.wm && opts.wm.img){        // Lower do campeonato, já sem fundo (mesmo tamanho do vídeo final)
     const im = opts.wm.img, iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
-    const w = W * (opts.wm.wf ?? 0.86), h = w * ih / iw;
+    const w = Math.min(W, W * (opts.wm.wf ?? 0.86) * (opts.wmSize || 1)), h = w * ih / iw;
     if (opts.wm.auto){       // padrão: logo acima do título (ou no pé da câmera, sem título)
       const top = capRect ? capRect.y : yDef, cy = Math.max(h / 2, top - 8 * W / 1080 - h / 2);
       opts.wm.x = 0.5; opts.wm.y = cy / H; if (opts.wm.set) opts.wm.set({ x: 0.5, y: cy / H });
     }
     const x = Math.max(0, Math.min(W - w, opts.wm.x * W - w / 2)), y = Math.max(0, Math.min(H - h, opts.wm.y * H - h / 2));
     ctx.drawImage(im, x, y, w, h); wmRect = { x, y, w, h };
-  } else if (opts.wm && opts.wm.text) wmRect = drawWatermark(ctx, opts.wm.text, W, H, (opts.wm.x ?? 0.5) * W, (opts.wm.y ?? 0.8) * H, opts.sty && opts.sty.wm);
+  } else if (opts.wm && opts.wm.text) wmRect = drawWatermark(ctx, opts.wm.text, W, H, (opts.wm.x ?? 0.5) * W, (opts.wm.y ?? 0.8) * H, opts.sty && opts.sty.wm, opts.wmSize || 1);
   const out = { capRect, wmRect, capYDefault: yDef / H, gameRect, camRect: ctx.camRect || null, imgRects: ctx.imgRects || [] };
   ctx.camRect = null; ctx.imgRects = null;
   return out;
@@ -1143,6 +1144,7 @@ function openEditor(c){
   try { ED.blurs = c.blurs ? JSON.parse(c.blurs) : []; } catch { ED.blurs = []; }
   ED.bsel = null; renderBz();
   ED.capSize = c.cap_size || 1; syncCapSize();
+  ED.wmSize = c.wm_size || 1; syncWmSize();
   try { ED.cuts = c.cuts ? JSON.parse(c.cuts) : []; } catch { ED.cuts = []; }
   ED.cutA = null;
   try { ED.scene = c.scene ? JSON.parse(c.scene) : {}; } catch { ED.scene = {}; }
@@ -1273,6 +1275,9 @@ document.querySelectorAll(".scImgFile").forEach(el => el.onchange = async () => 
     toast("Imagem colocada! Arraste na prévia pra ajustar e aperte Salvar.");
   } catch (err) { toast(err.message); }
 });
+function syncWmSize(){ $("#edWmSize").value = ED.wmSize; $("#edWmSizeO").textContent = Math.round(ED.wmSize * 100) + "%"; }
+$("#edWmSize").oninput = e => { ED.wmSize = +e.target.value; syncWmSize(); };
+$("#edWmSizeR").onclick = () => { ED.wmSize = 1; syncWmSize(); };
 function syncCapSize(){ $("#edCapSize").value = ED.capSize; $("#edCapSizeV").textContent = Math.round(ED.capSize * 100) + "%"; }
 $("#edCapSize").oninput = e => { ED.capSize = +e.target.value; syncCapSize(); };
 $("#edCapSizeR").onclick = () => { ED.capSize = 1; syncCapSize(); };
@@ -1366,7 +1371,7 @@ function edLoop(){
     const c = ED.c, lay = edLayout(), cv = $("#edCanvas");
     // fora do tempo do texto ele aparece apagadinho, só pra dar pra arrastar
     ED.rects = drawVertical(cv.getContext("2d"), v, v.videoWidth, v.videoHeight, lay === "cam" ? c.cam : null, cv.width, cv.height,
-      ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, scene: ED.mode === "full" ? {} : ED.scene, game: ED.game, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
+      ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, wmSize: ED.wmSize, scene: ED.mode === "full" ? {} : ED.scene, game: ED.game, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
         wm: ED.wm ? (ED.wm.lowerOf ? (lowerImg(ED.wm.lowerOf) ? { img: lowerImg(ED.wm.lowerOf), x: ED.wm.x, y: ED.wm.y, wf: ED.wm.lowerOf.lower_wf, auto: ED.wm.auto, set: p => Object.assign(ED.wm, p) } : null) : ED.wm) : null });
     if (ED.rects.camRect){ const cx = cv.getContext("2d"), W = cv.width, y = ED.rects.camRect.h, hw = W * 0.2, hh = Math.max(8, W * 0.022);
       cx.save(); cx.fillStyle = "#fff"; cx.strokeStyle = "#000"; cx.lineWidth = 2; cx.beginPath(); cx.roundRect(W / 2 - hw / 2, y - hh / 2, hw, hh, hh / 2); cx.fill(); cx.stroke();
@@ -1500,12 +1505,13 @@ async function saveEditor(reset){
   const c = ED.c; if (!c) return;
   const body = reset
     ? { trim_start: null, trim_end: null, cap_start: null, cap_end: null, cap_y: null, wm_x: null, wm_y: null, subs_on: null, zoom_on: null, sub_y: null,
-        cap_style: null, cap_font: null, wm_style: null, blurs: null, game_x: null, game_y: null, game_zoom: null, game_fit: null, cap_size: null, layout: "auto", scene: null, cuts: null }
+        cap_style: null, cap_font: null, wm_style: null, blurs: null, game_x: null, game_y: null, game_zoom: null, game_fit: null, cap_size: null, layout: "auto", scene: null, cuts: null, wm_size: null }
     : { ...(Math.abs(ED.ts - ED.ts0) < 0.05 && Math.abs(ED.te - ED.te0) < 0.05
           ? { trim_start: null, trim_end: null }          // não mexeu: continua seguindo o estilo do corte
           : { trim_start: +ED.ts.toFixed(2), trim_end: +ED.te.toFixed(2) }),
         subs_on: ED.subs ? true : null, zoom_on: ED.zoom === ED.dynDef ? null : ED.zoom, sub_y: ED.subY,
         cap_style: $("#edCapStyle").value, cap_font: $("#edCapFont").value, wm_style: $("#edWmStyle").value,
+        wm_size: Math.abs((ED.wmSize || 1) - 1) > 0.01 ? +(+ED.wmSize).toFixed(2) : null,
         game_x: ED.game.x != null ? +ED.game.x.toFixed(4) : null, game_y: ED.game.y != null ? +ED.game.y.toFixed(4) : null,
         game_zoom: ED.game.zoom && ED.game.zoom > 1.001 ? +(+ED.game.zoom).toFixed(3) : null, game_fit: ED.game.fit ? true : null,
         layout: ED.mode === "imgs" ? "cam" : ED.mode,
