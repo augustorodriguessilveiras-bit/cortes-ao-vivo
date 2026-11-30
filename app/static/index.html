@@ -207,6 +207,10 @@ details.meta[open] summary{margin-bottom:6px}
 .edfoot{position:sticky;bottom:-18px;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);z-index:2}
 #editModal .box{max-width:1180px}
 .edprev{position:sticky;top:0}
+.chantabs{display:flex;gap:6px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:thin}
+.chantabs button{border-radius:999px;padding:7px 13px;font-size:13px;white-space:nowrap;flex:none}
+.chantabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.chantabs button .n{opacity:.75;margin-left:4px;font-size:12px}
 .edctl h3{margin:8px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--accent2)}
 .edctl input[type=range]{width:100%;accent-color:var(--accent)}
 .edrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
@@ -333,8 +337,9 @@ details.meta[open] summary{margin-bottom:6px}
       <button data-s="postado">Postados</button>
       <button data-s="">Todos</button>
     </div>
-    <select id="chanFilter" aria-label="Filtrar por canal"><option value="">Todos os canais</option></select>
+    <select id="chanFilter" aria-label="Filtrar por canal" hidden><option value="">Todos os canais</option></select>
   </div>
+  <div class="chantabs" id="chanTabs" aria-label="Streamers"></div>
   <div class="clips" id="clips"></div>
   </section>
   <section class="page" data-page="lives">
@@ -1042,7 +1047,23 @@ $("#storage").addEventListener("click", async e => {
 $("#stRefresh").onclick = loadStorage;
 
 async function loadState(){ ST = await api("/api/state"); bindSettings(); renderLives(); renderActivity(); }
+async function loadChanTabs(){
+  let rows = [];
+  try { rows = await api(`/api/clips/canais?status=${filt.status}`); } catch { return; }
+  const total = rows.reduce((a, r) => a + r.n, 0);
+  if (filt.channel && !rows.some(r => r.name === filt.channel)) rows.push({ name: filt.channel, label: filt.channel, n: 0 });
+  const html = `<button data-ch="" class="${filt.channel ? "" : "on"}">Todos<span class="n">${total}</span></button>` +
+    rows.map(r => `<button data-ch="${esc(r.name)}" class="${filt.channel === r.name ? "on" : ""}">${esc(r.label)}<span class="n">${r.n}</span></button>`).join("");
+  if ($("#chanTabs").innerHTML !== html) $("#chanTabs").innerHTML = html;
+}
+$("#chanTabs").onclick = e => {
+  const b = e.target.closest("[data-ch]"); if (!b) return;
+  filt.channel = b.dataset.ch; try { localStorage.setItem("chanTab", filt.channel); } catch {}
+  $("#chanFilter").value = filt.channel; loadClips(true);
+};
+try { filt.channel = localStorage.getItem("chanTab") || ""; } catch {}
 async function loadClips(force){
+  loadChanTabs();
   const fresh = await api(`/api/clips?status=${filt.status}&channel=${encodeURIComponent(filt.channel)}`);
   for (const c of fresh){ const d = dirty.get(c.id); if (d) Object.assign(c, d); }
   clips = fresh; renderClips(force);

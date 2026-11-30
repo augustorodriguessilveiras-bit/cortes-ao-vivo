@@ -402,6 +402,17 @@ def _clip_cols():
     return CLIP_COLS
 
 
+@app.get("/api/clips/canais")
+def clip_channels(status: str = ""):
+    """Abas por streamer: quantos cortes cada um tem nessa aba (Novos, Aprovados...)."""
+    sql, params = "SELECT channel_name, COUNT(*) n, MAX(created_at) t FROM clips", []
+    if status:
+        sql += " WHERE status=?"
+        params.append(status)
+    rows = db.query(sql + " GROUP BY channel_name ORDER BY t DESC", params)
+    return [{"name": r["channel_name"], "label": rules.display(r["channel_name"]), "n": r["n"]} for r in rows if r["channel_name"]]
+
+
 @app.get("/api/clips")
 def list_clips(status: str = "", channel: str = "", limit: int = 300):
     sql, params = f"SELECT {_clip_cols()} FROM clips WHERE 1=1", []
