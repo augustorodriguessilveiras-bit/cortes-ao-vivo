@@ -217,6 +217,8 @@ WM_STYLES = {
     "preto": {"name": "Preta, letra branca", "bg": (0, 0, 0, 255), "fg": (255, 255, 255), "font": "classica"},
     "amarelo": {"name": "Amarela, letra preta (maiúscula)", "bg": (255, 212, 0, 255), "fg": (0, 0, 0), "font": "archivo", "upper": True},
     "contorno": {"name": "Sem fundo, letra branca com contorno", "bg": None, "fg": (255, 255, 255), "font": "classica"},
+    "verdecont": {"name": "Sem fundo, letra verde com contorno (maiúscula)", "bg": None, "fg": (139, 255, 43),
+                  "font": "archivo", "upper": True},
 }
 
 
