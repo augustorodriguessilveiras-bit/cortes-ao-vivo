@@ -152,9 +152,33 @@ RULES = {
                   "Lances curtos. Não zoar o Vasco, sem palavrão, sem crianças/torcedores em destaque, sem bebida.",
                   "Bônus de R$3.000 pro melhor edit com o tema \"A Leitura Vira o Jogo\"."],
     },
+    "canaltri": {
+        "label": "Campeonato Canal Tri",
+        "display": "Canal Tri",
+        "theme": "podcast",
+        "title_tag": "#canaltri",
+        "mention": "@CanalTriOficial",
+        "hashtags": ["#canaltri"],
+        "yt_tags": ["canal tri", "cortes canal tri", "canaltri"],
+        "notes": ["Só conteúdo do canal Canal Tri (YouTube oficial). Campeonato de 30/11 a 30/12.",
+                  "#canaltri e marcar @CanalTriOficial em todos os cortes.",
+                  "Não pode repetir o mesmo vídeo na mesma plataforma, nem dividir o mesmo trecho em vários vídeos sem sentido.", "Título, hashtags e legenda têm que ter a ver com o corte (nada aleatório nem em outro idioma).", "Proibido link de venda/afiliado. Não pegar vídeos que o próprio canal postou. Corte só de IA não vale."],
+    },
+    "aculturados": {
+        "label": "Campeonato Os Aculturados",
+        "display": "Aculturados",
+        "theme": "podcast",
+        "title_tag": "#aculturados",
+        "mention": None,                             # o PDF não diz o @: confira no perfil oficial
+        "hashtags": ["#aculturados"],
+        "yt_tags": ["aculturados", "os aculturados", "cortes aculturados"],
+        "notes": ["Só conteúdo do canal Aculturados (YouTube). Campeonato de 30/11 a 30/12.",
+                  "#aculturados e marcar o @ oficial dos Aculturados em todos os cortes (confira o @ no perfil deles).",
+                  "Não pode repetir o mesmo vídeo na mesma plataforma, nem dividir o mesmo trecho em vários vídeos sem sentido.", "Título, hashtags e legenda têm que ter a ver com o corte (nada aleatório nem em outro idioma).", "Proibido link de venda/afiliado. Não pegar vídeos que o próprio canal postou. Corte só de IA não vale."],
+    },
 }
-CHAMPS = ("gigacast", "investidorsardinha", "amazongalo")    # escolhidos no painel (não vêm de um canal de live)
-ALIASES = {"gigacastoficial": "gigacast", "gigacastpodcast": "gigacast", "oraulsena": "investidorsardinha",
+CHAMPS = ("gigacast", "investidorsardinha", "amazongalo", "canaltri", "aculturados")    # escolhidos no painel (não vêm de um canal de live)
+ALIASES = {"canaltrioficial": "canaltri", "osaculturados": "aculturados", "gigacastoficial": "gigacast", "gigacastpodcast": "gigacast", "oraulsena": "investidorsardinha",
            "raulsena": "investidorsardinha", "paulinholoko": "paulinholokobr", "paulinhooloko": "paulinholokobr", "paulinho": "paulinholokobr",
            "paulinhoololoko": "paulinholokobr", "renatovicente": "orenatovicente", "mitsuke01": "mitsuke", "yayah": "yayahuz", "luan": "luanz7",
            "sofia": "sofiaespanha", "sofiaespanhaoficial": "sofiaespanha"}
