@@ -284,7 +284,9 @@ def _render_vertical(clip_id):
         # podcast (vídeo com várias pessoas): tela cheia em pé seguindo quem aparece, como os cortes editados à mão
         sc = json.loads(c["scene"]) if c.get("scene") else {}
         lay = c.get("layout") or "auto"
-        track = c.get("theme") == "podcast" and sc.get("track", True) and lay in ("auto", "full")
+        # ligado sozinho nos podcasts; em qualquer outro corte, quando você liga no editor
+        track = (sc.get("track") is True or (c.get("theme") == "podcast" and sc.get("track", True))) \
+            and lay in ("auto", "full") and not sc.get("kf")
         if track:
             lay = "full"
             if c.get("cap_y") is None:

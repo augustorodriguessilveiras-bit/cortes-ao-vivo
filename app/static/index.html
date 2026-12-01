@@ -197,6 +197,8 @@ details.meta[open] summary{margin-bottom:6px}
 #edCanvas{width:300px;height:533px;border-radius:12px;background:#000;cursor:grab;touch-action:none;max-width:100%}
 #edCanvas.drag{cursor:grabbing}
 .edctl{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.timeline .kfmark{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;background:#ffd400;border:2px solid #000;transform:rotate(45deg);cursor:pointer;z-index:2}
+.timeline .kfmark.cam{background:#7cf}
 .cutbox{border:1px dashed var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .timeline .cutblk{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,rgba(255,60,60,.55) 0 5px,rgba(120,0,0,.55) 5px 10px);pointer-events:none;border-radius:3px}
 .edtabs{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:-18px;z-index:2;background:var(--panel);padding:8px 0;border-bottom:1px solid var(--line)}
@@ -546,7 +548,7 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
 
         <h3>📐 Montagem da tela</h3>
         <div class="edrow" id="scMode"><button class="small" data-mode="auto">Automático</button><button class="small" data-mode="cam">Câmera + vídeo</button><button class="small" data-mode="full">Só a câmera</button><button class="small" data-mode="imgs">Câmera + imagens</button></div>
-        <label class="switch" id="scTrackRow"><input type="checkbox" id="scTrack"> 🎯 Focar em quem está falando (automático: o programa vê a boca de quem fala e troca de pessoa sozinho)</label>
+        <label class="switch" id="scTrackRow" style="border:1px solid var(--accent);border-radius:10px;padding:8px 10px"><input type="checkbox" id="scTrack"> <span>🎯 <b>Automático: focar em quem está falando</b><br><span class="muted" style="font-size:12px">Marque aqui: o vídeo fica na tela toda e o programa troca sozinho pra pessoa que está falando (vê a boca de cada um). Aparece no vídeo final, depois de salvar.</span></span></label>
         <div id="scCamBox">
           <div class="muted" style="font-size:12px">Arraste a câmera (parte de cima) na prévia pra mover. Pra deixar a câmera <b>maior ou menor</b>, puxe a <b>barrinha branca ↕</b> no meio da linha embaixo dela.</div>
           <div class="edrow"><label>Tamanho da câmera <input type="range" id="scCamH" min="0.2" max="0.75" step="0.01"></label><output id="scCamHO"></output></div>
@@ -1260,7 +1262,7 @@ function openEditor(c){
   try { ED.scene = c.scene ? JSON.parse(c.scene) : {}; } catch { ED.scene = {}; }
   ED.scene.imgs = ED.scene.imgs || [];
   $("#bgDark").value = ED.scene.bg_dark || 0; $("#bgDarkO").textContent = Math.round((ED.scene.bg_dark || 0) * 100) + "%";
-  $("#scTrackRow").hidden = c.theme !== "podcast"; $("#scTrack").checked = ED.scene.track !== false;
+  $("#scTrack").checked = ED.scene.track != null ? !!ED.scene.track : c.theme === "podcast";
   ED.mode = c.layout === "full" ? "full" : c.layout === "cam" ? (ED.scene.bot === "imgs" ? "imgs" : "cam") : c.layout === "game" ? "cam" : "auto";
   syncScene();
   ED.musicVol = c.music_vol ?? 0.25; ED.music = c.music_file || null; syncMusic();
@@ -1369,7 +1371,15 @@ document.querySelectorAll("#scMode button").forEach(b => b.onclick = () => {
   if (ED.mode === "full") ED.game = { x: null, y: null, zoom: 1, fit: false };
   syncScene(); syncGame();
 });
-$("#scTrack").onchange = e => { ED.scene.track = e.target.checked; if (e.target.checked){ ED.game.x = null; ED.game.y = null; } };
+$("#scTrack").onchange = e => {
+  ED.scene.track = e.target.checked;
+  if (e.target.checked){
+    ED.game.x = null; ED.game.y = null;
+    if (ED.mode !== "full"){ ED.mode = "full"; ED.scene.bot = "video"; syncScene(); }   // funciona com o vídeo na tela toda
+    if ((ED.scene.kf || []).length) toast("Você tem marcações de posição (keyframes): elas mandam. Limpe as marcações pra usar o automático.", 6000);
+    else toast("Ligado! Ao salvar, o vídeo vai focar sozinho em quem está falando. (A prévia não mostra as trocas, só o vídeo final.)", 6000);
+  }
+};
 $("#bgDark").oninput = e => { ED.scene.bg_dark = +e.target.value; $("#bgDarkO").textContent = Math.round(ED.scene.bg_dark * 100) + "%"; };
 $("#scCamH").oninput = e => { ED.scene.cam_h = +e.target.value; syncScene(); };
 $("#scCamZ").oninput = e => { ED.scene.cam = { ...(ED.scene.cam || {}), zoom: +e.target.value }; syncScene(); };
@@ -1404,7 +1414,19 @@ function kfAt(kfs, t){
   const L = P[P.length - 1]; return { x: L.x, y: L.y };
 }
 const kfTarget = () => (document.querySelector('input[name="kfT"]:checked') || {}).value || "kf";
+function kfMarks(){
+  const tl = $("#edTl"); tl.querySelectorAll(".kfmark").forEach(e => e.remove());
+  if (!ED.dur || !ED.scene) return;
+  for (const [key, cls] of [["kf", ""], ["cam_kf", "cam"]]) (ED.scene[key] || []).forEach((k, i) => {
+    const d = document.createElement("div"); d.className = "kfmark " + cls; d.title = `Posição marcada em ${fmtT(k.t)}${cls ? " (câmera de cima)" : ""}`;
+    d.style.left = `${((ED.ts + k.t) / ED.dur * 100).toFixed(2)}%`;
+    d.onclick = ev => { ev.stopPropagation(); const r = document.querySelector(`input[name="kfT"][value="${key}"]`); if (r) r.checked = true;
+      renderKf(); const b = $("#kfList").querySelector(`[data-kf="go"][data-i="${i}"]`); if (b) b.click(); };
+    tl.appendChild(d);
+  });
+}
 function renderKf(){
+  kfMarks();
   const key = kfTarget(), K = (ED.scene && ED.scene[key]) || [];
   $("#kfList").innerHTML = K.length ? K.map((k, i) => `<div class="edrow">📍 <b style="color:var(--text)">${fmtT(k.t)}</b>
     <button class="small" data-kf="go" data-i="${i}">Ir</button><button class="small" data-kf="del" data-i="${i}">Tirar</button></div>`).join("")
@@ -1521,7 +1543,7 @@ function syncEditor(){
   $("#edTs").value = ED.ts; $("#edTe").value = ED.te; $("#edTsO").textContent = fmtT(ED.ts); $("#edTeO").textContent = fmtT(ED.te);
   const K = keptLen();
   $("#edDur").textContent = K < L - 0.05 ? `${K.toFixed(1)} s (tirando os pedaços)` : `${L.toFixed(1)} s`;
-  renderCuts();
+  renderCuts(); if (typeof kfMarks === "function") kfMarks();
   for (const id of ["edCa", "edCb"]){ $("#" + id).max = L.toFixed(1); }
   $("#edCa").value = ED.ca; $("#edCb").value = Math.min(ED.cb, L);
   $("#edCaO").textContent = `${ED.ca.toFixed(1)} s`; $("#edCbO").textContent = ED.cb >= L - 0.05 ? "no fim" : `${ED.cb.toFixed(1)} s`;
