@@ -911,7 +911,7 @@ def images_png(imgs, out, tw, th):
 
 def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx=None, wm_y=0,
                     cap_win=None, cap_yc=None, wm_xc=None, wm_pre="", zooms=None, fps="30", sub_idx=None, sub_y=None,
-                    blurs=None, game=None, scene=None, bot_idx=None, track=None):
+                    blurs=None, game=None, scene=None, bot_idx=None, track=None, extra=None):
     """Monta o filtro do ffmpeg pro formato escolhido, com a faixa do título se tiver."""
     zp = lambda w, h: (f",zoompan=z='{zoom_expr(zooms)}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps={fps}"
                        if zooms else "")
@@ -989,10 +989,16 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
               f"[base][cap]overlay=0:{y}:shortest=1:enable='between(t,{a:.2f},{b:.2f})'[v0]")
     else:
         f += ";[base]null[v0]"
+    cur = "v0"
+    for k, (idx, ey, a, b) in enumerate(extra or []):     # outros textos que você colocou
+        b = min(b, dur) if dur and b < 1e5 else 1e9
+        f += (f";[{idx}:v]format=rgba[ex{k}];[{cur}][ex{k}]overlay=0:{int(ey)}:shortest=1:"
+              f"enable='between(t,{a:.2f},{b:.2f})'[v0x{k}]")
+        cur = f"v0x{k}"
     if sub_idx is not None:          # legenda palavra por palavra
-        f += f";[{sub_idx}:v]format=rgba[subs];[v0][subs]overlay=0:{int(sub_y)}:eof_action=pass[v0s]"
+        f += f";[{sub_idx}:v]format=rgba[subs];[{cur}][subs]overlay=0:{int(sub_y)}:eof_action=pass[v0s]"
     else:
-        f += ";[v0]null[v0s]"
+        f += f";[{cur}]null[v0s]"
     if wm_idx is not None:   # marca d'água por cima de tudo, o corte inteiro
         x = f"{int(wm_xc)}-w/2" if wm_xc is not None else "(W-w)/2"
         f += f";[{wm_idx}:v]{wm_pre}format=rgba[wm];[v0s][wm]overlay='max(0,min(W-w,{x}))':'max(0,min(H-h,{wm_y}))':shortest=1[v1]"
@@ -1093,10 +1099,25 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         if images_png(sc_imgs, bot_png, W, H - cam_top_h(vw, vh, cam, scene)):
             bot_idx = 1 + (1 if cap_h else 0) + (1 if wm_args else 0) + (1 if sub_args else 0)
             bot_args = ["-loop", "1", "-t", f"{dur:.2f}", "-i", str(bot_png)]
+    ex_args, ex_list, ex_files = [], [], []
+    n_in = 1 + (1 if cap_h else 0) + (1 if wm_args else 0) + (1 if sub_args else 0) + (1 if bot_args else 0)
+    for k, tx in enumerate(((scene or {}).get("texts") or [])[:6]):
+        if not (tx.get("text") or "").strip():
+            continue
+        png = Path(out).with_suffix(f".texto{k}.png")
+        eh = caption_png(tx["text"], png, cap_style, cap_font, tx.get("size") or 1.0)
+        if not eh:
+            continue
+        ey = max(0, min(H - eh, int(H * float(tx.get("y") or 0.5) - eh / 2)))
+        ex_list.append((n_in, ey, float(tx.get("t0") or 0), float(tx["t1"]) if tx.get("t1") is not None else 1e9))
+        ex_args += ["-loop", "1", "-t", f"{dur:.2f}", "-i", str(png)]
+        ex_files.append(png)
+        n_in += 1
     flt = vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur, wm_idx, wm_y,
                           cap_win=cap_win, cap_yc=(cap_y * H if cap_y is not None else None), wm_xc=wm_xc, wm_pre=wm_pre,
                           zooms=[z for z in (zooms or []) if z < dur - 1], fps=fps_of(h_path) if zooms else "30",
                           sub_idx=sub_idx, sub_y=sub_yc, blurs=blurs, game=game, scene=scene, bot_idx=bot_idx,
+                          extra=ex_list,
                           track=face_track(h_path, ts, dur) if track and layout == "full" and (game or {}).get("x") is None else None)
     afx, ainfo = audio_fix(h_path, ts, dur, audio_mode)
     afx += [f"afade=t=out:st={max(0.0, dur - 0.6):.2f}:d=0.6"] if dur > 3 else []
@@ -1104,7 +1125,7 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
     inputs = ["-ss", f"{ts:.2f}", "-t", f"{dur:.2f}", "-i", str(h_path)]
     if cap_h:
         inputs += ["-loop", "1", "-t", f"{dur:.2f}", "-i", str(cap_png)]
-    inputs += wm_args + sub_args + bot_args
+    inputs += wm_args + sub_args + bot_args + ex_args
     amap = ["-map", "0:a:0?"]
     if music and Path(music[0]).exists():
         # música de fundo: repete até o fim do corte, no volume escolhido, e some devagar no final
@@ -1133,6 +1154,8 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         cap_png.unlink(missing_ok=True)
         wm_png.unlink(missing_ok=True)
         bot_png.unlink(missing_ok=True)
+        for p_ in ex_files:
+            p_.unlink(missing_ok=True)
         for f in sub_files:
             Path(f).unlink(missing_ok=True)
     make_vertical.last_audio = ainfo

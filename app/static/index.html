@@ -537,6 +537,13 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
         <div class="edrow"><button class="small" id="edCaNow">Aparecer a partir daqui</button><button class="small" id="edCbNow">Sumir aqui</button><button class="small" id="edCapAll">O corte todo</button></div>
         <div class="edrow">Lugar do texto: <button class="small" data-capy="0.12">Em cima</button><button class="small" data-capy="def">Padrão</button><button class="small" data-capy="0.5">Meio</button><button class="small" data-capy="0.86">Embaixo</button></div>
 
+        <div class="cutbox">
+          <b>➕ Mais textos no vídeo</b>
+          <div class="muted" style="font-size:12px">Cada texto extra tem o seu tamanho e o seu tempo. Arraste ele na prévia pra mudar de lugar. Usa as mesmas cores e letra do título.</div>
+          <div id="exList" class="bzlist"></div>
+          <div class="edrow"><button class="small primary" id="exAdd">➕ Adicionar outro texto</button></div>
+        </div>
+
         <h3>📐 Montagem da tela</h3>
         <div class="edrow" id="scMode"><button class="small" data-mode="auto">Automático</button><button class="small" data-mode="cam">Câmera + vídeo</button><button class="small" data-mode="full">Só a câmera</button><button class="small" data-mode="imgs">Câmera + imagens</button></div>
         <label class="switch" id="scTrackRow"><input type="checkbox" id="scTrack"> 🎯 Seguir a pessoa que aparece (podcast: o vídeo em pé vai trocando de pessoa sozinho)</label>
@@ -738,6 +745,8 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
   }
   if (opts.beforeCaption) opts.beforeCaption(ctx, W, H);
   const capRect = drawCaption(ctx, caption, W, opts.capY != null ? opts.capY * H : yDef, opts.capAlpha ?? 1, H, opts.sty, opts.capSize ?? 1);
+  const exRects = (opts.texts || []).map(tx => tx.text && tx.text.trim()
+    ? drawCaption(ctx, tx.text, W, (tx.y ?? 0.5) * H, opts.t == null || (opts.t >= (tx.t0 || 0) && opts.t <= (tx.t1 ?? 1e9)) ? 1 : 0.35, H, opts.sty, tx.size || 1) : null);
   let wmRect = null;
   if (opts.wm && opts.wm.img){        // Lower do campeonato, já sem fundo (mesmo tamanho do vídeo final)
     const im = opts.wm.img, iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
@@ -749,7 +758,7 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
     const x = Math.max(0, Math.min(W - w, opts.wm.x * W - w / 2)), y = Math.max(0, Math.min(H - h, opts.wm.y * H - h / 2));
     ctx.drawImage(im, x, y, w, h); wmRect = { x, y, w, h };
   } else if (opts.wm && opts.wm.text) wmRect = drawWatermark(ctx, opts.wm.text, W, H, (opts.wm.x ?? 0.5) * W, (opts.wm.y ?? 0.8) * H, opts.sty && opts.sty.wm, opts.wmSize || 1);
-  const out = { capRect, wmRect, capYDefault: yDef / H, gameRect, camRect: ctx.camRect || null, imgRects: ctx.imgRects || [] };
+  const out = { exRects, capRect, wmRect, capYDefault: yDef / H, gameRect, camRect: ctx.camRect || null, imgRects: ctx.imgRects || [] };
   ctx.camRect = null; ctx.imgRects = null;
   return out;
 }
@@ -1235,6 +1244,7 @@ function openEditor(c){
   try { ED.blurs = c.blurs ? JSON.parse(c.blurs) : []; } catch { ED.blurs = []; }
   ED.bsel = null; renderBz();
   ED.capSize = c.cap_size || 1; syncCapSize();
+  setTimeout(renderEx, 0);
   ED.wmSize = c.wm_size || 1; syncWmSize();
   try { ED.cuts = c.cuts ? JSON.parse(c.cuts) : []; } catch { ED.cuts = []; }
   ED.cutA = null;
@@ -1373,6 +1383,24 @@ document.querySelectorAll(".scImgFile").forEach(el => el.onchange = async () => 
 function syncWmSize(){ $("#edWmSize").value = ED.wmSize; $("#edWmSizeO").textContent = Math.round(ED.wmSize * 100) + "%"; }
 $("#edWmSize").oninput = e => { ED.wmSize = +e.target.value; syncWmSize(); };
 $("#edWmSizeR").onclick = () => { ED.wmSize = 1; syncWmSize(); };
+function renderEx(){
+  const T = (ED.scene && ED.scene.texts) || [];
+  $("#exList").innerHTML = T.map((tx, i) => `<div class="cutbox" style="gap:6px">
+    <textarea data-ex="${i}" data-f="text" rows="2" placeholder="Escreva o texto ${i + 2}" style="width:100%;font-weight:700;text-transform:uppercase;padding:6px 8px;border-radius:8px;background:var(--bg)">${esc(tx.text || "")}</textarea>
+    <div class="edrow"><label>Tamanho <input type="range" data-ex="${i}" data-f="size" min="0.5" max="1.8" step="0.05" value="${tx.size || 1}"></label>
+      <span>⏱ ${fmtT(tx.t0 || 0)} até ${tx.t1 == null ? "o fim" : fmtT(tx.t1)}</span></div>
+    <div class="edrow"><button class="small" data-exb="t0" data-i="${i}">Aparecer daqui</button><button class="small" data-exb="t1" data-i="${i}">Sumir aqui</button>
+      <button class="small" data-exb="all" data-i="${i}">O corte todo</button><button class="small danger" data-exb="del" data-i="${i}">Tirar</button></div></div>`).join("");
+}
+$("#exAdd").onclick = () => { ED.scene.texts = [...(ED.scene.texts || []), { text: "", y: 0.5, t0: 0, t1: null, size: 1 }]; renderEx();
+  const ta = $("#exList").querySelectorAll("textarea"); if (ta.length) ta[ta.length - 1].focus(); };
+$("#exList").addEventListener("input", e => { const el = e.target.closest("[data-ex]"); if (!el) return;
+  const tx = ED.scene.texts[+el.dataset.ex]; tx[el.dataset.f] = el.dataset.f === "size" ? +el.value : el.value; });
+$("#exList").addEventListener("click", e => { const b = e.target.closest("[data-exb]"); if (!b || !ED.v) return;
+  const T = ED.scene.texts, i = +b.dataset.i, now = Math.max(0, +(ED.v.currentTime - ED.ts).toFixed(1));
+  if (b.dataset.exb === "del") T.splice(i, 1); else if (b.dataset.exb === "all"){ T[i].t0 = 0; T[i].t1 = null; }
+  else T[i][b.dataset.exb] = now;
+  renderEx(); });
 function syncCapSize(){ $("#edCapSize").value = ED.capSize; $("#edCapSizeV").textContent = Math.round(ED.capSize * 100) + "%"; }
 $("#edCapSize").oninput = e => { ED.capSize = +e.target.value; syncCapSize(); };
 $("#edCapSizeR").onclick = () => { ED.capSize = 1; syncCapSize(); };
@@ -1466,7 +1494,7 @@ function edLoop(){
     const c = ED.c, lay = edLayout(), cv = $("#edCanvas");
     // fora do tempo do texto ele aparece apagadinho, só pra dar pra arrastar
     ED.rects = drawVertical(cv.getContext("2d"), v, v.videoWidth, v.videoHeight, lay === "cam" ? c.cam : null, cv.width, cv.height,
-      ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, wmSize: ED.wmSize, scene: ED.mode === "full" ? {} : ED.scene, game: ED.game, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
+      ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, texts: ED.scene.texts, t: rel, wmSize: ED.wmSize, scene: ED.mode === "full" ? {} : ED.scene, game: ED.game, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
         wm: ED.wm ? (ED.wm.lowerOf ? (lowerImg(ED.wm.lowerOf) ? { img: lowerImg(ED.wm.lowerOf), x: ED.wm.x, y: ED.wm.y, wf: ED.wm.lowerOf.lower_wf, auto: ED.wm.auto, set: p => Object.assign(ED.wm, p) } : null) : ED.wm) : null });
     if (ED.rects.camRect){ const cx = cv.getContext("2d"), W = cv.width, y = ED.rects.camRect.h, hw = W * 0.2, hh = Math.max(8, W * 0.022);
       cx.save(); cx.fillStyle = "#fff"; cx.strokeStyle = "#000"; cx.lineWidth = 2; cx.beginPath(); cx.roundRect(W / 2 - hw / 2, y - hh / 2, hw, hh, hh / 2); cx.fill(); cx.stroke();
@@ -1549,7 +1577,9 @@ $("#edCanvas").addEventListener("pointerdown", e => {
     ED.bsel = hit; renderBz(); ED.drag = { what: "bzmove", i: hit, dx: p.x / W - bz[hit].x, dy: p.y / H - bz[hit].y };
     cv.setPointerCapture(e.pointerId); cv.classList.add("drag"); return;
   }
-  if (R.camRect && Math.abs(p.y - R.camRect.h) <= cv.height * 0.025 && Math.abs(p.x - cv.width / 2) <= cv.width * 0.14) ED.drag = { what: "camh" };
+  const exHit = (R.exRects || []).findIndex(r => inRect(p, r));
+  if (exHit >= 0) ED.drag = { what: "ex", i: exHit, dy: p.y - (R.exRects[exHit].y + R.exRects[exHit].h / 2) };
+  else if (R.camRect && Math.abs(p.y - R.camRect.h) <= cv.height * 0.025 && Math.abs(p.x - cv.width / 2) <= cv.width * 0.14) ED.drag = { what: "camh" };
   else if (inRect(p, R.wmRect)) ED.drag = { what: "wm", dx: p.x - (R.wmRect.x + R.wmRect.w / 2), dy: p.y - (R.wmRect.y + R.wmRect.h / 2) };
   else if (ED.on && inRect(p, R.capRect)) ED.drag = { what: "cap", dy: p.y - (R.capRect.y + R.capRect.h / 2) };
   else if ((R.imgRects || []).some(q => p.x >= q.x && p.x <= q.x + q.w && p.y >= q.top && p.y <= q.top + q.h)){
@@ -1570,6 +1600,7 @@ $("#edCanvas").addEventListener("pointerdown", e => {
 $("#edCanvas").addEventListener("pointermove", e => {
   if (!ED.drag){ const R = ED.rects || {}, p = edPt(e), cv = $("#edCanvas");
     cv.style.cursor = R.camRect && Math.abs(p.y - R.camRect.h) <= cv.height * 0.025 && Math.abs(p.x - cv.width / 2) <= cv.width * 0.14 ? "ns-resize" : ""; return; } const p = edPt(e), cv = $("#edCanvas");
+  if (ED.drag.what === "ex"){ ED.scene.texts[ED.drag.i].y = Math.min(0.97, Math.max(0.03, (p.y - ED.drag.dy) / cv.height)); return; }
   if (ED.drag.what === "camh"){
     ED.scene.cam_h = Math.min(0.75, Math.max(0.2, p.y / cv.height)); syncScene(); return;
   }
@@ -1611,7 +1642,7 @@ async function saveEditor(reset){
         game_zoom: ED.game.zoom && ED.game.zoom > 1.001 ? +(+ED.game.zoom).toFixed(3) : null, game_fit: ED.game.fit ? true : null,
         layout: ED.mode === "imgs" ? "cam" : ED.mode,
         cuts: cutsIn().length ? cutsIn() : null,
-        scene: { ...ED.scene, bot: ED.mode === "imgs" ? "imgs" : "video", imgs: ED.mode === "imgs" ? ED.scene.imgs.filter(Boolean) : [] },
+        scene: { ...ED.scene, texts: (ED.scene.texts || []).filter(t => (t.text || "").trim()), bot: ED.mode === "imgs" ? "imgs" : "video", imgs: ED.mode === "imgs" ? ED.scene.imgs.filter(Boolean) : [] },
         cap_size: Math.abs((ED.capSize || 1) - 1) > 0.01 ? +(+ED.capSize).toFixed(2) : null, music_vol: +(+ED.musicVol).toFixed(2),
         blurs: (ED.blurs || []).map(b => ({ x: +b.x.toFixed(4), y: +b.y.toFixed(4), w: +b.w.toFixed(4), h: +b.h.toFixed(4), t0: b.t0 ?? 0, t1: (b.t1 ?? 9999) >= clipLen() - 0.05 ? 9999 : b.t1, kind: b.kind || "blur" })),
         cap_start: +ED.ca.toFixed(2), cap_end: ED.cb >= 9000 ? 9999 : +ED.cb.toFixed(2),
