@@ -640,6 +640,30 @@ def _clip(clip_id):
     return rows[0]
 
 
+class LoteIn(BaseModel):
+    ids: list[int]
+    action: str          # aprovado / postado / pendente / apagar
+
+
+@app.post("/api/clips/lote")
+def clips_lote(body: LoteIn):
+    """Vários cortes de uma vez (selecionados no painel)."""
+    if body.action not in ("aprovado", "postado", "pendente", "apagar"):
+        raise HTTPException(400, "Ação inválida")
+    n, freed = 0, 0.0
+    for cid in body.ids[:500]:
+        if not db.query("SELECT id FROM clips WHERE id=?", (cid,)):
+            continue
+        if body.action == "apagar":
+            delete_clip(cid)
+        else:
+            freed += edit_clip(cid, ClipIn(status=body.action)).get("freed_mb", 0)
+        n += 1
+    plog.info("☑ %d corte(s): %s", n, {"apagar": "apagados", "aprovado": "aprovados", "postado": "marcados como postados",
+                                       "pendente": "voltaram pra Novos"}[body.action])
+    return {"ok": True, "n": n, "freed_mb": round(freed, 1)}
+
+
 @app.post("/api/clips/{clip_id}")
 def edit_clip(clip_id: int, body: ClipIn):
     c = _clip(clip_id)

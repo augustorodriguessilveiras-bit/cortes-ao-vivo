@@ -207,6 +207,12 @@ details.meta[open] summary{margin-bottom:6px}
 .edfoot{position:sticky;bottom:-18px;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);z-index:2}
 #editModal .box{max-width:1180px}
 .edprev{position:sticky;top:0}
+.clip{position:relative}
+.clip .pick{display:none;position:absolute;top:8px;left:8px;z-index:3;background:rgba(0,0,0,.7);border-radius:8px;padding:6px;cursor:pointer}
+.clip .pick input{width:24px;height:24px;accent-color:var(--accent);cursor:pointer}
+body.selmode .clip .pick{display:block}
+body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
+.selbar{position:sticky;top:0;z-index:20;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--panel2);border:1px solid var(--accent);border-radius:12px;padding:10px 12px;margin-bottom:10px}
 .chantabs{display:flex;gap:6px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:thin}
 .chantabs button{border-radius:999px;padding:7px 13px;font-size:13px;white-space:nowrap;flex:none}
 .chantabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -339,7 +345,17 @@ details.meta[open] summary{margin-bottom:6px}
     </div>
     <select id="chanFilter" aria-label="Filtrar por canal" hidden><option value="">Todos os canais</option></select>
   </div>
-  <div class="chantabs" id="chanTabs" aria-label="Streamers"></div>
+  <div class="row" style="gap:8px;flex-wrap:wrap"><div class="chantabs" id="chanTabs" aria-label="Streamers" style="flex:1;min-width:0"></div>
+    <button class="small" id="selToggle">☑ Selecionar vários</button></div>
+  <div class="selbar" id="selBar" hidden>
+    <b id="selN">0 selecionados</b>
+    <button class="small" id="selAll">Selecionar todos</button>
+    <button class="small primary" data-lote="aprovado">✔ Aprovar</button>
+    <button class="small" data-lote="postado">📤 Postado</button>
+    <button class="small" data-lote="pendente">↩ Voltar pra Novos</button>
+    <button class="small danger" data-lote="apagar">🗑 Apagar</button>
+    <button class="small" id="selDone">Fechar</button>
+  </div>
   <div class="clips" id="clips"></div>
   </section>
   <section class="page" data-page="lives">
@@ -956,7 +972,7 @@ function renderClips(force){
     const media = gone ? `<div class="ph" ${c.thumb ? `style="background:#000 url('/media/${c.thumb}${v}') center/cover;"` : ""}><span style="background:rgba(0,0,0,.75);padding:10px 12px;border-radius:10px">✅ Já postado<br>O vídeo foi apagado pra liberar espaço.<br>Título, descrição e tags continuam aqui.</span></div>`
       : c.rendering ? `<div class="ph">${c.queue_pos === 0 ? "🎬 Refazendo o vídeo agora…<br>(1 a 2 minutos)" : c.queue_pos ? `⏳ Na fila pra refazer (${c.queue_pos}º)<br>Começa quando o anterior terminar` : "Montando o vídeo vertical…<br>em qualidade original"}</div>`
       : `<video src="/media/${c.file_v}${v}" ${c.thumb ? `poster="/media/${c.thumb}${v}"` : ""} controls preload="none" playsinline></video>`;
-    return `<div class="clip">${media}<div class="body">
+    return `<div class="clip${picked.has(id) ? " picked" : ""}" data-cid="${id}"><label class="pick" title="Selecionar"><input type="checkbox" data-pick="${id}" ${picked.has(id) ? "checked" : ""}></label>${media}<div class="body">
       ${c.warn ? `<div class="warn">⚠ ${esc(c.warn)}</div>` : ""}
       <div class="row between"><b>${esc(c.channel_name)}</b><span class="score ${c.score >= 8 ? "hi" : ""}" title="${c.content_score != null ? `pico ${c.signal_score} · conteúdo (o que ele falou) ${c.content_score}` : "nota do pico (áudio/chat)"}">${c.score}</span></div>
       <div class="row between muted"><span>${when}</span><span class="st ${c.status}">${c.status}</span></div>
@@ -1054,6 +1070,37 @@ $("#storage").addEventListener("click", async e => {
 $("#stRefresh").onclick = loadStorage;
 
 async function loadState(){ ST = await api("/api/state"); bindSettings(); renderLives(); renderActivity(); }
+const picked = new Set();
+function syncSel(){
+  const on = document.body.classList.contains("selmode");
+  $("#selBar").hidden = !on; $("#selToggle").textContent = on ? "☑ Selecionando…" : "☑ Selecionar vários";
+  $("#selN").textContent = `${picked.size} selecionado${picked.size === 1 ? "" : "s"}`;
+  document.querySelectorAll("#clips .clip").forEach(el => { const id = +el.dataset.cid, p = picked.has(id);
+    el.classList.toggle("picked", p); const cb = el.querySelector("[data-pick]"); if (cb) cb.checked = p; });
+}
+$("#selToggle").onclick = () => { document.body.classList.toggle("selmode"); if (!document.body.classList.contains("selmode")) picked.clear(); syncSel(); };
+$("#selDone").onclick = () => { document.body.classList.remove("selmode"); picked.clear(); syncSel(); };
+$("#selAll").onclick = () => { const all = clips.map(c => c.id), every = all.every(i => picked.has(i));
+  all.forEach(i => every ? picked.delete(i) : picked.add(i)); syncSel(); };
+$("#clips").addEventListener("change", e => { const cb = e.target.closest("[data-pick]"); if (!cb) return;
+  cb.checked ? picked.add(+cb.dataset.pick) : picked.delete(+cb.dataset.pick); syncSel(); });
+$("#clips").addEventListener("click", e => {   // no modo seleção, clicar no cartão também marca
+  if (!document.body.classList.contains("selmode") || e.target.closest("button,a,input,textarea,select,video,label,summary")) return;
+  const el = e.target.closest(".clip"); if (!el) return; const id = +el.dataset.cid;
+  picked.has(id) ? picked.delete(id) : picked.add(id); syncSel(); });
+$("#selBar").addEventListener("click", async e => {
+  const b = e.target.closest("[data-lote]"); if (!b) return;
+  const ids = [...picked], act = b.dataset.lote; if (!ids.length) return toast("Selecione pelo menos um corte.");
+  const what = { apagar: "APAGAR", aprovado: "aprovar", postado: "marcar como postado", pendente: "voltar pra Novos" }[act];
+  const warn = act === "apagar" ? "\n\nOs vídeos são apagados do computador e não dá pra desfazer."
+    : act === "postado" && ST.settings.posted_cleanup ? "\n\nOs vídeos postados são apagados do computador pra liberar espaço (pelos Ajustes)." : "";
+  if (!confirm(`${what} ${ids.length} corte${ids.length > 1 ? "s" : ""}?${warn}`)) return;
+  try {
+    const r = await post("/api/clips/lote", { ids, action: act });
+    toast(`${r.n} corte${r.n === 1 ? "" : "s"}: pronto!` + (r.freed_mb ? ` (${Math.round(r.freed_mb)} MB liberados)` : ""));
+    picked.clear(); syncSel(); loadClips(true); loadState();
+  } catch (err) { toast(err.message); }
+});
 async function loadChanTabs(){
   let rows = [];
   try { rows = await api(`/api/clips/canais?status=${filt.status}`); } catch { return; }
