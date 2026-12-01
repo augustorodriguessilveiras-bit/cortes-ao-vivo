@@ -558,6 +558,14 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
           <div class="edrow"><label class="small btn" style="cursor:pointer"><input type="file" class="scImgFile" data-i="1" accept="image/*" hidden>🖼 Imagem 2</label><label>Zoom <input type="range" class="scImgZ" data-i="1" min="1" max="3" step="0.05"></label><button class="small danger scImgDel" data-i="1">Tirar</button></div>
         </div>
 
+        <div class="cutbox">
+          <b>🎬 Movimento da câmera (keyframes)</b>
+          <div class="muted" style="font-size:12px">Pra mudar o enquadramento durante o corte: pare o vídeo numa cena, arraste a imagem na prévia até ficar do jeito certo e aperte <b>📍 Marcar posição aqui</b>. Faça isso em cada cena. A imagem fica em cada posição e desliza pra próxima.</div>
+          <div class="edrow">Mover: <label class="switch"><input type="radio" name="kfT" value="kf" checked> Vídeo / imagem principal</label><label class="switch"><input type="radio" name="kfT" value="cam_kf"> Câmera de cima</label></div>
+          <div class="edrow"><button class="small primary" id="kfAdd">📍 Marcar posição aqui</button><button class="small danger" id="kfClear">Limpar marcações</button></div>
+          <div id="kfList" class="bzlist"></div>
+        </div>
+
         <h3>🎮 Parte de baixo (jogo / vídeo)</h3>
         <div class="muted" style="font-size:12px">Arraste a imagem de baixo na prévia pra escolher o pedaço que aparece.</div>
         <div class="edrow"><label>Zoom <input type="range" id="gmZoom" min="1" max="3" step="0.05"></label><output id="gmZoomO"></output></div>
@@ -1245,7 +1253,7 @@ function openEditor(c){
   try { ED.blurs = c.blurs ? JSON.parse(c.blurs) : []; } catch { ED.blurs = []; }
   ED.bsel = null; renderBz();
   ED.capSize = c.cap_size || 1; syncCapSize();
-  setTimeout(renderEx, 0);
+  setTimeout(() => { renderEx(); renderKf(); }, 0);
   ED.wmSize = c.wm_size || 1; syncWmSize();
   try { ED.cuts = c.cuts ? JSON.parse(c.cuts) : []; } catch { ED.cuts = []; }
   ED.cutA = null;
@@ -1384,6 +1392,43 @@ document.querySelectorAll(".scImgFile").forEach(el => el.onchange = async () => 
 function syncWmSize(){ $("#edWmSize").value = ED.wmSize; $("#edWmSizeO").textContent = Math.round(ED.wmSize * 100) + "%"; }
 $("#edWmSize").oninput = e => { ED.wmSize = +e.target.value; syncWmSize(); };
 $("#edWmSizeR").onclick = () => { ED.wmSize = 1; syncWmSize(); };
+function kfAt(kfs, t){
+  const P = (kfs || []).filter(k => k.x != null).slice().sort((a, b) => a.t - b.t);
+  if (!P.length) return null;
+  if (t <= P[0].t) return { x: P[0].x, y: P[0].y };
+  for (let i = 0; i < P.length - 1; i++){
+    const a = P[i], b = P[i + 1];
+    if (t < b.t){ const s0 = Math.max(a.t, b.t - 0.5), k = Math.max(0, Math.min(1, (t - s0) / Math.max(0.05, b.t - s0)));
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }; }
+  }
+  const L = P[P.length - 1]; return { x: L.x, y: L.y };
+}
+const kfTarget = () => (document.querySelector('input[name="kfT"]:checked') || {}).value || "kf";
+function renderKf(){
+  const key = kfTarget(), K = (ED.scene && ED.scene[key]) || [];
+  $("#kfList").innerHTML = K.length ? K.map((k, i) => `<div class="edrow">📍 <b style="color:var(--text)">${fmtT(k.t)}</b>
+    <button class="small" data-kf="go" data-i="${i}">Ir</button><button class="small" data-kf="del" data-i="${i}">Tirar</button></div>`).join("")
+    : `<div class="muted" style="font-size:12px">Nenhuma marcação: o enquadramento fica parado o corte todo.</div>`;
+}
+document.querySelectorAll('input[name="kfT"]').forEach(el => el.onchange = renderKf);
+$("#kfAdd").onclick = () => {
+  if (!ED.v) return; const key = kfTarget(), R = ED.rects || {}, t = Math.max(0, +(ED.v.currentTime - ED.ts).toFixed(2));
+  let pos;
+  if (key === "cam_kf"){ const r = R.camRect && R.camRect.src; if (!r) return toast("Esse corte não tem câmera em cima. Escolha \"Vídeo / imagem principal\".");
+    pos = { x: (r[0] + r[2] / 2) / ED.v.videoWidth, y: (r[1] + r[3] / 2) / ED.v.videoHeight }; }
+  else { const r = R.gameRect && R.gameRect.src; if (!r) return toast("Nesse formato não dá pra mover a imagem. Escolha \"Só a câmera\" ou use o Zoom.");
+    pos = { x: (r[0] + r[2] / 2) / ED.v.videoWidth, y: (r[1] + r[3] / 2) / ED.v.videoHeight }; }
+  const K = (ED.scene[key] = (ED.scene[key] || []).filter(k => Math.abs(k.t - t) > 0.3));
+  K.push({ t, x: +pos.x.toFixed(4), y: +pos.y.toFixed(4) }); K.sort((a, b) => a.t - b.t);
+  renderKf(); toast(`📍 Posição marcada em ${fmtT(t)}. Ande o vídeo, arraste e marque a próxima.`);
+};
+$("#kfClear").onclick = () => { ED.scene[kfTarget()] = []; renderKf(); };
+$("#kfList").addEventListener("click", e => { const b = e.target.closest("[data-kf]"); if (!b || !ED.v) return;
+  const key = kfTarget(), K = ED.scene[key] || [], k = K[+b.dataset.i]; if (!k) return;
+  if (b.dataset.kf === "del"){ K.splice(+b.dataset.i, 1); renderKf(); return; }
+  ED.v.pause(); ED.v.currentTime = ED.ts + k.t;
+  if (key === "cam_kf") ED.scene.cam = { ...(ED.scene.cam || {}), x: k.x, y: k.y }; else Object.assign(ED.game, { x: k.x, y: k.y });
+});
 function renderEx(){
   const T = (ED.scene && ED.scene.texts) || [];
   $("#exList").innerHTML = T.map((tx, i) => `<div class="cutbox" style="gap:6px">
@@ -1500,7 +1545,10 @@ function edLoop(){
     const c = ED.c, lay = edLayout(), cv = $("#edCanvas");
     // fora do tempo do texto ele aparece apagadinho, só pra dar pra arrastar
     ED.rects = drawVertical(cv.getContext("2d"), v, v.videoWidth, v.videoHeight, lay === "cam" ? c.cam : null, cv.width, cv.height,
-      ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, texts: ED.scene.texts, t: rel, wmSize: ED.wmSize, scene: ED.mode === "full" ? {} : ED.scene, game: ED.game, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
+      ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, texts: ED.scene.texts, t: rel,
+        ...(!v.paused && (kfAt(ED.scene.kf, rel) || kfAt(ED.scene.cam_kf, rel)) ? {
+          game: { ...ED.game, ...(kfAt(ED.scene.kf, rel) || {}) },
+          scene: ED.mode === "full" ? {} : { ...ED.scene, cam: { ...(ED.scene.cam || {}), ...(kfAt(ED.scene.cam_kf, rel) || {}) } } } : { scene: ED.mode === "full" ? {} : ED.scene, game: ED.game }), wmSize: ED.wmSize, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
         wm: ED.wm ? (ED.wm.lowerOf ? (lowerImg(ED.wm.lowerOf) ? { img: lowerImg(ED.wm.lowerOf), x: ED.wm.x, y: ED.wm.y, wf: ED.wm.lowerOf.lower_wf, auto: ED.wm.auto, set: p => Object.assign(ED.wm, p) } : null) : ED.wm) : null });
     if (ED.rects.camRect){ const cx = cv.getContext("2d"), W = cv.width, y = ED.rects.camRect.h, hw = W * 0.2, hh = Math.max(8, W * 0.022);
       cx.save(); cx.fillStyle = "#fff"; cx.strokeStyle = "#000"; cx.lineWidth = 2; cx.beginPath(); cx.roundRect(W / 2 - hw / 2, y - hh / 2, hw, hh, hh / 2); cx.fill(); cx.stroke();

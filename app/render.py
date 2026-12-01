@@ -808,6 +808,32 @@ def detect_layout(h_path, cam):
     return default
 
 
+BS = "\\"     # vírgula escapada dentro do filtro do ffmpeg
+
+
+def _kf_expr(pts, trans=0.5):
+    """Valor que muda no tempo: fica em cada marcação e desliza pra próxima nos últimos 'trans' segundos."""
+    pts = sorted(pts)
+    expr = str(pts[-1][1])
+    for (t0, v0), (t1, v1) in reversed(list(zip(pts, pts[1:]))):
+        a = max(t0, t1 - trans)
+        k = f"{v0}+({v1 - v0})*max(0{BS},min(1{BS},(t-{a:.2f})/{max(0.05, t1 - a):.2f}))" if v1 != v0 else str(v0)
+        expr = f"if(lt(t{BS},{t1:.2f}){BS},{k}{BS},{expr})"
+    return expr
+
+
+def kf_crop(rect_fn, kfs):
+    """Recorte com marcações de posição (keyframes do editor). rect_fn(marcação ou None) -> [x, y, w, h].
+    Retorna (w, h, x, y) onde x/y podem ser expressões que mudam com o tempo."""
+    r = rect_fn(None)
+    pts = [(float(k.get("t") or 0), rect_fn(k)) for k in (kfs or []) if k.get("x") is not None][:40]
+    if not pts:
+        return even(r[2]), even(r[3]), int(r[0]), int(r[1])
+    if pts[0][0] > 0.05:
+        pts.insert(0, (0.0, pts[0][1]))
+    return (even(r[2]), even(r[3]), _kf_expr([(t, int(q[0])) for t, q in pts]), _kf_expr([(t, int(q[1])) for t, q in pts]))
+
+
 def game_crop(vw, vh, tw, th, default_cx, game):
     """
     Recorte da parte do jogo/vídeo: tamanho certo pro espaço (tw x th), com zoom e posição escolhidos no editor.
@@ -917,17 +943,24 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
                        if zooms else "")
     if layout == "full":
         # tela cheia: recorte vertical da imagem inteira, centrado no streamer
-        r = game_crop(vw, vh, W, H, focus_x * vw, game)       # zoom/posição escolhidos no editor
-        cx = _track_x(track, vw, even(r[2])) if track and len(track) > 1 else int(r[0])
-        if track and len(track) == 1:
-            cx = int(min(max(0.0, track[0][1] * vw - r[2] / 2), vw - r[2]))
-        f = f"[0:v]crop={even(r[2])}:{even(r[3])}:{cx}:{int(r[1])},scale={W}:{H},setsar=1{zp(W, H)}[base]"
+        kfs = (scene or {}).get("kf")
+        cw_, ch_, cx, cy = kf_crop(lambda k: game_crop(vw, vh, W, H, focus_x * vw, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {}))), kfs)
+        if not kfs:
+            r = game_crop(vw, vh, W, H, focus_x * vw, game)
+            if track and len(track) > 1:
+                cx = _track_x(track, vw, even(r[2]))
+            elif track:
+                cx = int(min(max(0.0, track[0][1] * vw - r[2] / 2), vw - r[2]))
+        f = f"[0:v]crop={cw_}:{ch_}:{cx}:{cy},scale={W}:{H},setsar=1{zp(W, H)}[base]"
         y = int(H * 0.70) - cap_h // 2
     elif layout == "cam" and cam:
         cx, cy, cw, ch = cam["x"] * vw, cam["y"] * vh, cam["w"] * vw, cam["h"] * vh
         th = cam_top_h(vw, vh, cam, scene)
         bh = H - th
-        a = cam_crop(vw, vh, cam, th, (scene or {}).get("cam"))
+        view = (scene or {}).get("cam") or {}
+        aw_, ah_, ax, ay = kf_crop(lambda k: cam_crop(vw, vh, cam, th, dict(view, **({"x": k["x"], "y": k["y"]} if k else {}))),
+                                   (scene or {}).get("cam_kf"))
+        a = [0, 0, aw_, ah_]
         g = list(cover_crop(0, 0, vw, vh, W, bh))
         # se a câmera estiver num canto e invadir o recorte da gameplay, desloca o recorte pro outro lado
         if cam["w"] < 0.5 and g[0] < cx + cw and g[0] + g[2] > cx:
@@ -947,27 +980,31 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
                    f"boxblur=6:3,eq=brightness=-0.1,scale={W}:{bh}:flags=bilinear[bbg];[b2]scale={even(fw)}:{fh},setsar=1[bfg];"
                    f"[bbg][bfg]overlay=({W}-w)/2:({bh}-h)/2,setsar=1[bot]")
         else:
-            g = game_crop(vw, vh, W, bh, g[0] + g[2] / 2, game)   # zoom/posição escolhidos no editor
-            bot = f"[b]{crop(g)},scale={W}:{bh},setsar=1[bot]"
+            gx0 = g[0] + g[2] / 2
+            bw_, bh_, bx, by = kf_crop(lambda k: game_crop(vw, vh, W, bh, gx0, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {}))),
+                                       (scene or {}).get("kf"))
+            bot = f"[b]crop={bw_}:{bh_}:{bx}:{by},scale={W}:{bh},setsar=1[bot]"
         if bot_idx is not None:
             # suas imagens embaixo: a câmera vai em cima numa tela do tamanho todo e as imagens entram por cima
             # (mesmo jeito do título e da marca d'água; o "vstack" com imagem dava erro no ffmpeg novo do Windows)
-            f = (f"[0:v]{crop(a)},scale={W}:{th},setsar=1{zp(W, th)},pad={W}:{H}:0:0:color=black[top];"
+            f = (f"[0:v]crop={aw_}:{ah_}:{ax}:{ay},scale={W}:{th},setsar=1{zp(W, th)},pad={W}:{H}:0:0:color=black[top];"
                  f"[{bot_idx}:v]format=rgba[bot];"
                  f"[top][bot]overlay=0:{th}:shortest=1,drawbox=x=0:y={th - 3}:w={W}:h=6:color=black:t=fill[base]")
         else:
-            f = (f"[0:v]split=2[a][b];[a]{crop(a)},scale={W}:{th},setsar=1{zp(W, th)}[top];"
+            f = (f"[0:v]split=2[a][b];[a]crop={aw_}:{ah_}:{ax}:{ay},scale={W}:{th},setsar=1{zp(W, th)}[top];"
                  f"{bot};"
                  f"[top][bot]vstack=2,drawbox=x=0:y={th - 3}:w={W}:h=6:color=black:t=fill[base]")
         y = th - cap_h // 2
     else:
         # vídeo no meio (maior com o zoom do editor) e fundo borrado (mais escuro se você escolher)
         fit_h, r = mid_crop(vw, vh, game)
+        mw_, mh_, mx_, my_ = kf_crop(lambda k: mid_crop(vw, vh, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {})))[1],
+                                     (scene or {}).get("kf"))
         dark = max(0.0, min(1.0, float((scene or {}).get("bg_dark") or 0)))
         bri = -0.08 - 0.84 * dark
         f = (f"[0:v]split=2[a][b];[a]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
              f"boxblur=6:3,eq=brightness={bri:.3f},scale={W}:{H}:flags=bilinear[bg];"
-             f"[b]crop={even(r[2])}:{even(r[3])}:{int(r[0])}:{int(r[1])},scale={W}:{fit_h},setsar=1{zp(W, fit_h)}[fg];"
+             f"[b]crop={mw_}:{mh_}:{mx_}:{my_},scale={W}:{fit_h},setsar=1{zp(W, fit_h)}[fg];"
              f"[bg][fg]overlay=0:{(H - fit_h) // 2}[base]")
         y = (H - fit_h) // 2 - cap_h // 2
     # censura: aplicada no vídeo, por baixo do título, da legenda e da marca d'água (eles continuam legíveis)
