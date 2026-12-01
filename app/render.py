@@ -860,6 +860,16 @@ def censor_chain(src, blurs, dur):
     return f, cur
 
 
+def mid_crop(vw, vh, game):
+    """Formato 'só o vídeo' no meio: altura na tela e recorte do vídeo, com o zoom (e a posição) do editor."""
+    z = max(1.0, min(4.0, float((game or {}).get("zoom") or 1)))
+    base = W * vh / vw
+    th = even(min(H, base * z))
+    extra = (base * z) / th                         # o que sobra de zoom quando já ocupa a tela toda
+    g = dict(game or {}, zoom=extra)
+    return th, game_crop(vw, vh, W, th, vw / 2, g)
+
+
 def cam_top_h(vw, vh, cam, scene=None):
     """Altura (px) da parte da câmera em cima. scene.cam_h = tamanho escolhido no editor (0 a 1 da tela)."""
     ch_ = (scene or {}).get("cam_h")
@@ -951,10 +961,13 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
                  f"[top][bot]vstack=2,drawbox=x=0:y={th - 3}:w={W}:h=6:color=black:t=fill[base]")
         y = th - cap_h // 2
     else:
-        fit_h = even(W * vh / vw)
-        # fundo desfocado: o desfoque é feito numa imagem pequena e depois aumentada (bem mais rápido, mesmo resultado)
+        # vídeo no meio (maior com o zoom do editor) e fundo borrado (mais escuro se você escolher)
+        fit_h, r = mid_crop(vw, vh, game)
+        dark = max(0.0, min(1.0, float((scene or {}).get("bg_dark") or 0)))
+        bri = -0.08 - 0.84 * dark
         f = (f"[0:v]split=2[a][b];[a]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
-             f"boxblur=6:3,eq=brightness=-0.08,scale={W}:{H}:flags=bilinear[bg];[b]scale={W}:{fit_h},setsar=1{zp(W, fit_h)}[fg];"
+             f"boxblur=6:3,eq=brightness={bri:.3f},scale={W}:{H}:flags=bilinear[bg];"
+             f"[b]crop={even(r[2])}:{even(r[3])}:{int(r[0])}:{int(r[1])},scale={W}:{fit_h},setsar=1{zp(W, fit_h)}[fg];"
              f"[bg][fg]overlay=0:{(H - fit_h) // 2}[base]")
         y = (H - fit_h) // 2 - cap_h // 2
     # censura: aplicada no vídeo, por baixo do título, da legenda e da marca d'água (eles continuam legíveis)
@@ -997,7 +1010,7 @@ def _above_caption(vw, vh, layout, cam, cap_h, cap_y, item_h, gap=8, scene=None)
     elif layout == "full":
         center = H * 0.70
     else:
-        center = (H - even(W * vh / vw)) // 2
+        center = (H - mid_crop(vw, vh, None)[0]) // 2
     if cap_y is not None:
         center = cap_y * H
     top = center - (cap_h / 2 if cap_h else 0)

@@ -556,6 +556,8 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
         <div class="edrow"><label>Zoom <input type="range" id="gmZoom" min="1" max="3" step="0.05"></label><output id="gmZoomO"></output></div>
         <div class="edrow"><label class="switch"><input type="checkbox" id="gmFit"> Mostrar a tela inteira (sem cortar, com fundo borrado)</label>
           <button class="small" id="gmAuto">Voltar ao automático</button></div>
+        <div class="edrow"><label>🌑 Escurecer o fundo borrado <input type="range" id="bgDark" min="0" max="1" step="0.05"></label><output id="bgDarkO"></output></div>
+        <div class="muted" style="font-size:12px">Quando o corte é "só o vídeo" (vídeo no meio com fundo borrado): o <b>Zoom</b> deixa o vídeo do meio maior (arraste ele na prévia pra escolher o pedaço) e essa barra escurece o fundo.</div>
 
         <h3>🔞 Censura (borrar uma parte)</h3>
         <div class="edrow"><button class="small primary" id="bzAdd">+ Censurar uma parte</button>
@@ -724,9 +726,13 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
       ctx.fillStyle = "#000"; ctx.fillRect(0, TH - 1, W, 2);
       yDef = TH;
     } else {
-      ctx.save(); ctx.filter = "blur(8px) brightness(0.7)";
+      const dark = Math.max(0, Math.min(1, +((opts.scene || {}).bg_dark) || 0));
+      ctx.save(); ctx.filter = `blur(8px) brightness(${(0.82 - 0.8 * dark).toFixed(2)})`;
       ctx.drawImage(img, ...coverCrop(0, 0, vw, vh, W, H), 0, 0, W, H); ctx.restore();
-      const fitH = W * vh / vw; ctx.drawImage(img, 0, (H - fitH) / 2, W, fitH);
+      const z = Math.max(1, Math.min(4, +G.zoom || 1)), base = W * vh / vw, fitH = Math.min(H, base * z);
+      const r = gameCrop(vw, vh, W, fitH, vw / 2, { x: G.x, y: G.y, zoom: base * z / fitH });
+      ctx.drawImage(img, ...r, 0, (H - fitH) / 2, W, fitH);
+      gameRect = { src: r, top: (H - fitH) / 2, h: fitH };
       yDef = (H - fitH) / 2;
     }
   }
@@ -1234,6 +1240,7 @@ function openEditor(c){
   ED.cutA = null;
   try { ED.scene = c.scene ? JSON.parse(c.scene) : {}; } catch { ED.scene = {}; }
   ED.scene.imgs = ED.scene.imgs || [];
+  $("#bgDark").value = ED.scene.bg_dark || 0; $("#bgDarkO").textContent = Math.round((ED.scene.bg_dark || 0) * 100) + "%";
   $("#scTrackRow").hidden = c.theme !== "podcast"; $("#scTrack").checked = ED.scene.track !== false;
   ED.mode = c.layout === "full" ? "full" : c.layout === "cam" ? (ED.scene.bot === "imgs" ? "imgs" : "cam") : c.layout === "game" ? "cam" : "auto";
   syncScene();
@@ -1344,6 +1351,7 @@ document.querySelectorAll("#scMode button").forEach(b => b.onclick = () => {
   syncScene(); syncGame();
 });
 $("#scTrack").onchange = e => { ED.scene.track = e.target.checked; if (e.target.checked){ ED.game.x = null; ED.game.y = null; } };
+$("#bgDark").oninput = e => { ED.scene.bg_dark = +e.target.value; $("#bgDarkO").textContent = Math.round(ED.scene.bg_dark * 100) + "%"; };
 $("#scCamH").oninput = e => { ED.scene.cam_h = +e.target.value; syncScene(); };
 $("#scCamZ").oninput = e => { ED.scene.cam = { ...(ED.scene.cam || {}), zoom: +e.target.value }; syncScene(); };
 $("#scCamAuto").onclick = () => { delete ED.scene.cam; delete ED.scene.cam_h; syncScene(); };
