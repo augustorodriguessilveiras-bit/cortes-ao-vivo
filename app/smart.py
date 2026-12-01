@@ -166,11 +166,11 @@ def topic_cuts(lines, t0, t1, min_len=35.0, max_len=110.0, target=70.0):
             if ln > max_len:
                 break
             gap = nxt - e
-            if ln >= min_len and gap >= 0.6:
-                sc = min(gap, 3.0) * 2 - abs(ln - target) / 15        # pausa grande e perto do tamanho bom
+            if ln >= min_len and gap >= 0.8:
+                sc = min(gap, 4.0) * 3 - abs(ln - target) / 25        # a pausa maior pesa mais que o tamanho
                 if sc > best_sc:
                     best, best_sc = j, sc
-                if gap >= 2.5 and ln >= target * 0.8:                # pausa bem clara: o assunto acabou
+                if gap >= 2.5 and ln >= target * 0.7:                # pausa bem clara: o assunto acabou
                     best = j
                     break
             j += 1
@@ -181,7 +181,15 @@ def topic_cuts(lines, t0, t1, min_len=35.0, max_len=110.0, target=70.0):
         if b - a >= 20 and talk / max(1.0, b - a) >= 0.45:
             out.append((round(a, 2), round(b, 2)))
         i = best + 1
-    return out
+    # sobra curta (pedacinho): junta com o corte de antes se for continuação; se não, deixa de fora
+    res = []
+    for a, b in out:
+        if b - a < min_len * 0.7:
+            if res and a - res[-1][1] < 3 and b - res[-1][0] <= max_len:
+                res[-1] = (res[-1][0], b)
+            continue
+        res.append((a, b))
+    return res
 
 
 def group_words(words, gap=0.6):

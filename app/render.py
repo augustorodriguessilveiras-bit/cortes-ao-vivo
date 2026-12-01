@@ -704,8 +704,8 @@ def face_track(h_path, ts, dur, step=1.0):
             cand_n += 1
         else:
             cand, cand_n = p, 1
-        if cand_n >= 2 and i * step - segs[-1][0] >= 1.5:     # mudou mesmo (2 quadros seguidos): troca a pessoa
-            t0 = (i - 1) * step
+        if cand_n >= 3 and i * step - segs[-1][0] >= 4.0:     # mudou mesmo (3 quadros seguidos, 4s+ na anterior): troca
+            t0 = (i - 2) * step
             segs.append((round(t0, 2), cand))
             cur, cand, cand_n = cand, None, 0
     return segs[:60]
