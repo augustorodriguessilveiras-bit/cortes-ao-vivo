@@ -674,6 +674,19 @@ def face_track(h_path, ts, dur, step=1.0, fps=5):
         run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{ts:.2f}", "-t", f"{dur:.2f}", "-i", str(h_path),
              "-vf", f"fps={fps},scale=640:-2", "-q:v", "4", str(d / "%05d.jpg")], timeout=900)
         casc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_alt2.xml")
+        prof = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_profileface.xml")   # rosto de lado
+
+        def detect(g):
+            iw_ = g.shape[1]
+            ms = (int(iw_ * 0.045), int(iw_ * 0.045))
+            out = list(casc.detectMultiScale(g, scaleFactor=1.1, minNeighbors=5, minSize=ms))
+            for flip in (False, True):                      # de lado pros dois lados
+                gg = cv2.flip(g, 1) if flip else g
+                for x, y, w, h in prof.detectMultiScale(gg, scaleFactor=1.1, minNeighbors=5, minSize=ms):
+                    x = iw_ - x - w if flip else x
+                    if all(abs((x + w / 2) - (a + c / 2)) > c * 0.6 for a, b, c, e in out):   # não repete o mesmo rosto
+                        out.append((x, y, w, h))
+            return out
         files = sorted(d.glob("*.jpg"))
         per = max(1, int(round(fps * step)))
         pts, prev, last = [], None, None
@@ -683,7 +696,7 @@ def face_track(h_path, ts, dur, step=1.0, fps=5):
             if img is not None:
                 img = cv2.GaussianBlur(img, (3, 3), 0)
                 ih, iw = img.shape
-                faces = casc.detectMultiScale(img, scaleFactor=1.1, minNeighbors=6, minSize=(int(iw * 0.05), int(iw * 0.05)))
+                faces = detect(img)
                 for x, y, w, h in faces:
                     cx = (x + w / 2) / iw
                     faces_win.append((cx, w / iw))
@@ -694,14 +707,14 @@ def face_track(h_path, ts, dur, step=1.0, fps=5):
                         de = float(_np.mean(cv2.absdiff(img[eyes], last[eyes]))) if img[eyes].size else 0.0
                         if de < 25:                                  # cena trocou / mexeu muito: não vale
                             key = next((k for k in votes if abs(k - cx) < 0.06), cx)
-                            votes[key] = votes.get(key, 0.0) + max(0.0, dm - 0.8 * de)
+                            votes[key] = votes.get(key, 0.0) + max(0.0, dm - 0.7 * de)
                 last = img
             if (n + 1) % per == 0 or n == len(files) - 1:        # fim de cada segundo: decide em quem focar
                 vis = faces_win
                 if votes:
                     k, v = max(votes.items(), key=lambda kv: kv[1])
                     second = sorted(votes.values())[-2] if len(votes) > 1 else 0.0
-                    if v > 1.5 * per * 0.3 and v > second * 1.3:   # boca mexendo bem mais que a dos outros: está falando
+                    if v > per * 0.25 and v > second * 1.25:      # boca mexendo bem mais que a dos outros: está falando
                         prev = k
                 if vis and (prev is None or not any(abs(c - prev) < 0.08 for c, _ in vis)):
                     prev = max(vis, key=lambda q: q[1])[0]       # a pessoa sumiu: vai pro rosto maior

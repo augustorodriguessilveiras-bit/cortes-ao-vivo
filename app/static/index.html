@@ -199,6 +199,7 @@ details.meta[open] summary{margin-bottom:6px}
 .edctl{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:10px}
 .timeline .kfmark{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;background:#ffd400;border:2px solid #000;transform:rotate(45deg);cursor:pointer;z-index:2}
 .timeline .kfmark.cam{background:#7cf}
+.timeline .kfmark.auto{background:#3ddc84}
 .cutbox{border:1px dashed var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .timeline .cutblk{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,rgba(255,60,60,.55) 0 5px,rgba(120,0,0,.55) 5px 10px);pointer-events:none;border-radius:3px}
 .edtabs{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:-18px;z-index:2;background:var(--panel);padding:8px 0;border-bottom:1px solid var(--line)}
@@ -548,6 +549,7 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
 
         <h3>📐 Montagem da tela</h3>
         <div class="edrow" id="scMode"><button class="small" data-mode="auto">Automático</button><button class="small" data-mode="cam">Câmera + vídeo</button><button class="small" data-mode="full">Só a câmera</button><button class="small" data-mode="imgs">Câmera + imagens</button></div>
+        <div class="edrow"><button class="small primary" id="trkSee">👁 Ver onde o automático vai focar</button><button class="small" id="trkToKf" hidden>📍 Transformar em marcações (pra ajustar na mão)</button><span id="trkInfo" class="muted" style="font-size:12px"></span></div>
         <label class="switch" id="scTrackRow" style="border:1px solid var(--accent);border-radius:10px;padding:8px 10px"><input type="checkbox" id="scTrack"> <span>🎯 <b>Automático: focar em quem está falando</b><br><span class="muted" style="font-size:12px">Marque aqui: o vídeo fica na tela toda e o programa troca sozinho pra pessoa que está falando (vê a boca de cada um). Aparece no vídeo final, depois de salvar.</span></span></label>
         <div id="scCamBox">
           <div class="muted" style="font-size:12px">Arraste a câmera (parte de cima) na prévia pra mover. Pra deixar a câmera <b>maior ou menor</b>, puxe a <b>barrinha branca ↕</b> no meio da linha embaixo dela.</div>
@@ -1254,7 +1256,7 @@ function openEditor(c){
   ED.game = { x: c.game_x ?? null, y: c.game_y ?? null, zoom: c.game_zoom ?? 1, fit: !!c.game_fit }; syncGame();
   try { ED.blurs = c.blurs ? JSON.parse(c.blurs) : []; } catch { ED.blurs = []; }
   ED.bsel = null; renderBz();
-  ED.capSize = c.cap_size || 1; syncCapSize();
+  ED.capSize = c.cap_size || 1; syncCapSize(); ED.auto = null; $("#trkToKf").hidden = true; $("#trkInfo").textContent = "";
   setTimeout(() => { renderEx(); renderKf(); }, 0);
   ED.wmSize = c.wm_size || 1; syncWmSize();
   try { ED.cuts = c.cuts ? JSON.parse(c.cuts) : []; } catch { ED.cuts = []; }
@@ -1414,9 +1416,31 @@ function kfAt(kfs, t){
   const L = P[P.length - 1]; return { x: L.x, y: L.y };
 }
 const kfTarget = () => (document.querySelector('input[name="kfT"]:checked') || {}).value || "kf";
+function autoAt(t){ const S = ED.auto; if (!S || !S.length) return null; let x = S[0][1]; for (const [a, cx] of S) if (t >= a) x = cx; return x; }
+$("#trkSee").onclick = async () => {
+  if (!ED.c) return; const b = $("#trkSee"); b.disabled = true; $("#trkInfo").textContent = "Analisando quem está falando… (pode levar até 1 minuto)";
+  try {
+    const r = await api(`/api/clips/${ED.c.id}/foco`);
+    ED.auto = r.segs.map(([t, x]) => [t + (r.ts - ED.ts), x]);
+    if (!ED.auto.length){ $("#trkInfo").textContent = "Não achei rostos nesse corte. Use as marcações na mão."; return; }
+    if (ED.mode !== "full"){ ED.mode = "full"; syncScene(); }
+    $("#scTrack").checked = true; ED.scene.track = true; $("#trkToKf").hidden = false;
+    $("#trkInfo").textContent = `Pronto: ${ED.auto.length} troca${ED.auto.length > 1 ? "s" : ""} de pessoa (◆ verdes na linha do tempo). Aperte ▶ Tocar pra ver.`;
+    kfMarks();
+  } catch (e) { $("#trkInfo").textContent = e.message; } finally { b.disabled = false; }
+};
+$("#trkToKf").onclick = () => {
+  if (!ED.auto || !ED.v) return; const vh = ED.v.videoHeight || 1;
+  ED.scene.kf = ED.auto.map(([t, x]) => ({ t: +Math.max(0, t).toFixed(2), x: +x.toFixed(4), y: ED.game.y ?? 0.5 }));
+  ED.auto = null; ED.scene.track = false; $("#scTrack").checked = false; $("#trkToKf").hidden = true;
+  const r = document.querySelector('input[name="kfT"][value="kf"]'); if (r) r.checked = true; renderKf();
+  $("#trkInfo").textContent = "Viraram marcações ◆ amarelas: clique numa, arraste a imagem e marque de novo pra corrigir.";
+};
 function kfMarks(){
   const tl = $("#edTl"); tl.querySelectorAll(".kfmark").forEach(e => e.remove());
   if (!ED.dur || !ED.scene) return;
+  (ED.auto || []).forEach(([t]) => { const d = document.createElement("div"); d.className = "kfmark auto"; d.title = `Automático troca de pessoa em ${fmtT(Math.max(0, t))}`;
+    d.style.left = `${((ED.ts + Math.max(0, t)) / ED.dur * 100).toFixed(2)}%`; d.onclick = ev => { ev.stopPropagation(); ED.v.currentTime = ED.ts + Math.max(0, t); }; tl.appendChild(d); });
   for (const [key, cls] of [["kf", ""], ["cam_kf", "cam"]]) (ED.scene[key] || []).forEach((k, i) => {
     const d = document.createElement("div"); d.className = "kfmark " + cls; d.title = `Posição marcada em ${fmtT(k.t)}${cls ? " (câmera de cima)" : ""}`;
     d.style.left = `${((ED.ts + k.t) / ED.dur * 100).toFixed(2)}%`;
@@ -1568,7 +1592,8 @@ function edLoop(){
     // fora do tempo do texto ele aparece apagadinho, só pra dar pra arrastar
     ED.rects = drawVertical(cv.getContext("2d"), v, v.videoWidth, v.videoHeight, lay === "cam" ? c.cam : null, cv.width, cv.height,
       ED.on ? ED.text : "", lay, { capY: ED.capY, capAlpha: inWin ? 1 : 0.35, sty: edSty(), capSize: ED.capSize, texts: ED.scene.texts, t: rel,
-        ...(!v.paused && (kfAt(ED.scene.kf, rel) || kfAt(ED.scene.cam_kf, rel)) ? {
+        ...(ED.auto && ED.scene.track && !(ED.scene.kf || []).length && ED.mode === "full" ? { scene: {}, game: { ...ED.game, x: autoAt(rel) } } :
+          !v.paused && (kfAt(ED.scene.kf, rel) || kfAt(ED.scene.cam_kf, rel)) ? {
           game: { ...ED.game, ...(kfAt(ED.scene.kf, rel) || {}) },
           scene: ED.mode === "full" ? {} : { ...ED.scene, cam: { ...(ED.scene.cam || {}), ...(kfAt(ED.scene.cam_kf, rel) || {}) } } } : { scene: ED.mode === "full" ? {} : ED.scene, game: ED.game }), wmSize: ED.wmSize, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
         wm: ED.wm ? (ED.wm.lowerOf ? (lowerImg(ED.wm.lowerOf) ? { img: lowerImg(ED.wm.lowerOf), x: ED.wm.x, y: ED.wm.y, wf: ED.wm.lowerOf.lower_wf, auto: ED.wm.auto, set: p => Object.assign(ED.wm, p) } : null) : ED.wm) : null });

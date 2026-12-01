@@ -444,6 +444,18 @@ def cookies_delete():
     return {"ok": True}
 
 
+@app.get("/api/clips/{clip_id}/foco")
+def clip_auto_focus(clip_id: int):
+    """Onde o automático vai focar (quem está falando), pra mostrar na prévia do editor antes de salvar."""
+    c = _clip(clip_id)
+    h = C.CLIPS_DIR / c["file_h"]
+    trim = effective_trim(c)
+    _, _, hdur = render.probe(h)
+    ts, te = (trim[0] or 0.0, trim[1] or hdur) if trim else (0.0, hdur)
+    segs = render.face_track(h, ts, te - ts)
+    return {"ts": ts, "segs": [[float(t), float(x)] for t, x in segs]}
+
+
 @app.get("/api/clips/canais")
 def clip_channels(status: str = ""):
     """Abas por streamer: quantos cortes cada um tem nessa aba (Novos, Aprovados...)."""
