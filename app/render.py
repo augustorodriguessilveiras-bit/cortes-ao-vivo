@@ -659,33 +659,54 @@ def _frames_faces(h_path, fracs=(0.15, 0.3, 0.45, 0.6, 0.75, 0.9)):
     return out
 
 
-def face_track(h_path, ts, dur, step=1.0):
+def face_track(h_path, ts, dur, step=1.0, fps=5):
     """
-    Podcast/vídeo com várias pessoas: onde está a pessoa que aparece em cada momento.
+    Podcast/vídeo com várias pessoas: foca em QUEM ESTÁ FALANDO (a boca que mais mexe; o resto do rosto não conta).
+    Se ninguém está falando claramente, fica na mesma pessoa; se ela sumiu (troca de câmera), vai pro rosto maior.
     Retorna [(início em s contando do começo do corte, centro x de 0 a 1)] — troca de pessoa como num corte editado.
     """
     import cv2
+    import numpy as _np
     import shutil as _sh
     import tempfile
     d = Path(tempfile.mkdtemp(prefix="rostos_"))
     try:
         run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{ts:.2f}", "-t", f"{dur:.2f}", "-i", str(h_path),
-             "-vf", f"fps=1/{step},scale=640:-2", "-q:v", "5", str(d / "%05d.jpg")], timeout=600)
+             "-vf", f"fps={fps},scale=640:-2", "-q:v", "4", str(d / "%05d.jpg")], timeout=900)
         casc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_alt2.xml")
-        pts, prev = [], None
-        for i, f in enumerate(sorted(d.glob("*.jpg"))):
+        files = sorted(d.glob("*.jpg"))
+        per = max(1, int(round(fps * step)))
+        pts, prev, last = [], None, None
+        votes, faces_win = {}, []
+        for n, f in enumerate(files):
             img = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
-            if img is None:
+            if img is not None:
+                img = cv2.GaussianBlur(img, (3, 3), 0)
+                ih, iw = img.shape
+                faces = casc.detectMultiScale(img, scaleFactor=1.1, minNeighbors=6, minSize=(int(iw * 0.05), int(iw * 0.05)))
+                for x, y, w, h in faces:
+                    cx = (x + w / 2) / iw
+                    faces_win.append((cx, w / iw))
+                    if last is not None and last.shape == img.shape:
+                        mouth = (slice(int(y + h * 0.62), int(y + h * 0.98)), slice(int(x + w * 0.22), int(x + w * 0.78)))
+                        eyes = (slice(int(y + h * 0.18), int(y + h * 0.45)), slice(int(x + w * 0.15), int(x + w * 0.85)))
+                        dm = float(_np.mean(cv2.absdiff(img[mouth], last[mouth]))) if img[mouth].size else 0.0
+                        de = float(_np.mean(cv2.absdiff(img[eyes], last[eyes]))) if img[eyes].size else 0.0
+                        if de < 25:                                  # cena trocou / mexeu muito: não vale
+                            key = next((k for k in votes if abs(k - cx) < 0.06), cx)
+                            votes[key] = votes.get(key, 0.0) + max(0.0, dm - 0.8 * de)
+                last = img
+            if (n + 1) % per == 0 or n == len(files) - 1:        # fim de cada segundo: decide em quem focar
+                vis = faces_win
+                if votes:
+                    k, v = max(votes.items(), key=lambda kv: kv[1])
+                    second = sorted(votes.values())[-2] if len(votes) > 1 else 0.0
+                    if v > 1.5 * per * 0.3 and v > second * 1.3:   # boca mexendo bem mais que a dos outros: está falando
+                        prev = k
+                if vis and (prev is None or not any(abs(c - prev) < 0.08 for c, _ in vis)):
+                    prev = max(vis, key=lambda q: q[1])[0]       # a pessoa sumiu: vai pro rosto maior
                 pts.append(prev)
-                continue
-            ih, iw = img.shape
-            faces = [((x + w / 2) / iw, w / iw) for x, y, w, h in
-                     casc.detectMultiScale(img, scaleFactor=1.1, minNeighbors=6, minSize=(int(iw * 0.05), int(iw * 0.05)))]
-            if faces:
-                big = max(faces, key=lambda q: q[1])
-                keep = [q for q in faces if prev is not None and abs(q[0] - prev) < 0.08 and q[1] >= big[1] * 0.6]
-                prev = (keep[0] if keep else big)[0]          # fica na mesma pessoa se ela ainda aparece bem
-            pts.append(prev)
+                votes, faces_win = {}, []
     except Exception:
         log.debug("não deu pra seguir os rostos", exc_info=True)
         return []
