@@ -1105,7 +1105,9 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         if not (tx.get("text") or "").strip():
             continue
         png = Path(out).with_suffix(f".texto{k}.png")
-        eh = caption_png(tx["text"], png, cap_style, cap_font, tx.get("size") or 1.0)
+        st = tx.get("style") if tx.get("style") in CAP_STYLES else cap_style      # cada texto pode ter a sua cor e letra
+        fk = tx.get("font") if tx.get("font") in FONT_NAMES else cap_font
+        eh = caption_png(tx["text"], png, st, fk, tx.get("size") or 1.0)
         if not eh:
             continue
         ey = max(0, min(H - eh, int(H * float(tx.get("y") or 0.5) - eh / 2)))

@@ -746,7 +746,8 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
   if (opts.beforeCaption) opts.beforeCaption(ctx, W, H);
   const capRect = drawCaption(ctx, caption, W, opts.capY != null ? opts.capY * H : yDef, opts.capAlpha ?? 1, H, opts.sty, opts.capSize ?? 1);
   const exRects = (opts.texts || []).map(tx => tx.text && tx.text.trim()
-    ? drawCaption(ctx, tx.text, W, (tx.y ?? 0.5) * H, opts.t == null || (opts.t >= (tx.t0 || 0) && opts.t <= (tx.t1 ?? 1e9)) ? 1 : 0.35, H, opts.sty, tx.size || 1) : null);
+    ? drawCaption(ctx, tx.text, W, (tx.y ?? 0.5) * H, opts.t == null || (opts.t >= (tx.t0 || 0) && opts.t <= (tx.t1 ?? 1e9)) ? 1 : 0.35, H,
+        { ...(opts.sty || {}), ...(tx.style ? { cap: tx.style } : {}), ...(tx.font ? { font: tx.font } : {}) }, tx.size || 1) : null);
   let wmRect = null;
   if (opts.wm && opts.wm.img){        // Lower do campeonato, já sem fundo (mesmo tamanho do vídeo final)
     const im = opts.wm.img, iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
@@ -1387,6 +1388,8 @@ function renderEx(){
   const T = (ED.scene && ED.scene.texts) || [];
   $("#exList").innerHTML = T.map((tx, i) => `<div class="cutbox" style="gap:6px">
     <textarea data-ex="${i}" data-f="text" rows="2" placeholder="Escreva o texto ${i + 2}" style="width:100%;font-weight:700;text-transform:uppercase;padding:6px 8px;border-radius:8px;background:var(--bg)">${esc(tx.text || "")}</textarea>
+    <div class="stysel"><select data-ex="${i}" data-f="style" aria-label="Cores do texto ${i + 2}">${styleOpts("cap", "Cores: igual ao título").replace(`value="${tx.style}"`, `value="${tx.style}" selected`)}</select>
+      <select data-ex="${i}" data-f="font" aria-label="Letra do texto ${i + 2}">${styleOpts("font", "Letra: igual ao título").replace(`value="${tx.font}"`, `value="${tx.font}" selected`)}</select></div>
     <div class="edrow"><label>Tamanho <input type="range" data-ex="${i}" data-f="size" min="0.5" max="1.8" step="0.05" value="${tx.size || 1}"></label>
       <span>⏱ ${fmtT(tx.t0 || 0)} até ${tx.t1 == null ? "o fim" : fmtT(tx.t1)}</span></div>
     <div class="edrow"><button class="small" data-exb="t0" data-i="${i}">Aparecer daqui</button><button class="small" data-exb="t1" data-i="${i}">Sumir aqui</button>
@@ -1395,7 +1398,10 @@ function renderEx(){
 $("#exAdd").onclick = () => { ED.scene.texts = [...(ED.scene.texts || []), { text: "", y: 0.5, t0: 0, t1: null, size: 1 }]; renderEx();
   const ta = $("#exList").querySelectorAll("textarea"); if (ta.length) ta[ta.length - 1].focus(); };
 $("#exList").addEventListener("input", e => { const el = e.target.closest("[data-ex]"); if (!el) return;
-  const tx = ED.scene.texts[+el.dataset.ex]; tx[el.dataset.f] = el.dataset.f === "size" ? +el.value : el.value; });
+  const tx = ED.scene.texts[+el.dataset.ex], f = el.dataset.f;
+  tx[f] = f === "size" ? +el.value : (f === "style" || f === "font") && el.value === "auto" ? null : el.value; });
+$("#exList").addEventListener("change", e => { const el = e.target.closest("select[data-ex]"); if (!el) return;
+  ED.scene.texts[+el.dataset.ex][el.dataset.f] = el.value === "auto" ? null : el.value; });
 $("#exList").addEventListener("click", e => { const b = e.target.closest("[data-exb]"); if (!b || !ED.v) return;
   const T = ED.scene.texts, i = +b.dataset.i, now = Math.max(0, +(ED.v.currentTime - ED.ts).toFixed(1));
   if (b.dataset.exb === "del") T.splice(i, 1); else if (b.dataset.exb === "all"){ T[i].t0 = 0; T[i].t1 = null; }
