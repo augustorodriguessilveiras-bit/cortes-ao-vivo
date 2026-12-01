@@ -1373,8 +1373,10 @@ function edSty(){
   const pick = (id, k) => { const v = $(id).value; return v && v !== "auto" ? v : auto[k]; };
   return { cap: pick("#edCapStyle", "cap"), font: pick("#edCapFont", "font"), wm: pick("#edWmStyle", "wm") };
 }
+function trackOn(){ const c = ED.c || {}; return ED.scene && (ED.scene.track != null ? !!ED.scene.track : c.theme === "podcast") && !(ED.scene.kf || []).length && !((ED.scene.segs || []).length > 1); }
 function edLayout(){
   const c = ED.c || {};
+  if (ED.mode === "auto" && trackOn()) return "full";      // "focar em quem fala" = vídeo na tela toda (igual ao vídeo final)
   if (ED.mode === "full") return "full";
   if (ED.mode === "cam" || ED.mode === "imgs") return "cam";
   return c.layout_used || (c.cam ? "cam" : "game");
@@ -1842,7 +1844,8 @@ async function saveEditor(reset){
         wm_size: Math.abs((ED.wmSize || 1) - 1) > 0.01 ? +(+ED.wmSize).toFixed(2) : null,
         game_x: ED.game.x != null ? +ED.game.x.toFixed(4) : null, game_y: ED.game.y != null ? +ED.game.y.toFixed(4) : null,
         game_zoom: ED.game.zoom && ED.game.zoom > 1.001 ? +(+ED.game.zoom).toFixed(3) : null, game_fit: ED.game.fit ? true : null,
-        layout: ED.mode === "imgs" ? "cam" : ED.mode,
+        // o vídeo final sai no MESMO formato da prévia (no "Automático" também)
+        layout: ED.mode === "imgs" ? "cam" : ED.mode === "auto" ? edLayout() : ED.mode,
         cuts: cutsIn().length ? cutsIn() : null,
         scene: { ...ED.scene, texts: (ED.scene.texts || []).filter(t => (t.text || "").trim()), bot: ED.mode === "imgs" ? "imgs" : "video", imgs: ED.mode === "imgs" ? ED.scene.imgs.filter(Boolean) : [] },
         cap_size: Math.abs((ED.capSize || 1) - 1) > 0.01 ? +(+ED.capSize).toFixed(2) : null, music_vol: +(+ED.musicVol).toFixed(2),

@@ -178,7 +178,7 @@ def topic_cuts(lines, t0, t1, min_len=35.0, max_len=110.0, target=70.0):
             best = min(j, len(ls) - 1)
         a, b = max(t0, s0 - 0.3), min(t1, ls[best][1] + 0.6)
         talk = sum(min(e, b) - max(s, a) for s, e, _ in ls[i:best + 1] if e > a and s < b)
-        if b - a >= 20 and talk / max(1.0, b - a) >= 0.45:
+        if b - a >= 20 and talk / max(1.0, b - a) >= 0.3:
             out.append((round(a, 2), round(b, 2)))
         i = best + 1
     # sobra curta (pedacinho): junta com o corte de antes se for continuação; se não, deixa de fora

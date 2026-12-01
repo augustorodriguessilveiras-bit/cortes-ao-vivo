@@ -380,9 +380,9 @@ def _process(vod_id):
     parts, kind = [], "react"
     if theme == "podcast" and all_lines:
         # podcast: quase o vídeo todo vira corte, cada um com um assunto inteiro (começo e fim certinhos)
-        mx = float((rules.for_channel(name) or {}).get("max_len") or 180)
-        # cortes mais longos e inteiros: só termina numa pausa clara (o assunto acabou), nada picado
-        parts = smart.topic_cuts(all_lines, 0, len(levels), min_len=min(60.0, mx * 0.55), max_len=mx, target=min(110.0, mx * 0.85))
+        mx = float((rules.for_channel(name) or {}).get("max_len") or 240)
+        # cortes grandes e seguidos (0 a 3 min, 3 a 6 min...), sempre terminando numa pausa da conversa
+        parts = smart.topic_cuts(all_lines, 0, len(levels), min_len=min(120.0, mx * 0.6), max_len=mx, target=min(180.0, mx * 0.85))
         peaks, kind = [], "assunto"
         log.info("🎙 VOD de %s: a conversa foi dividida em %d cortes, cada um com um assunto inteiro.", name, len(parts))
     elif theme == "futebol" and cfg.get("fut_parts"):
