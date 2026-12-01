@@ -147,6 +147,43 @@ def part_cuts(lines, level, t0, t1, plen=150.0):
     return out
 
 
+def topic_cuts(lines, t0, t1, min_len=35.0, max_len=110.0, target=70.0):
+    """
+    Podcast: divide a conversa em vários cortes, cada um com começo e fim de assunto.
+    Começa no início de uma frase depois de uma pausa e termina no fim de uma frase antes de uma pausa.
+    Corta nas pausas maiores, perto do tamanho 'target' (nunca mais que max_len). Pula trechos quase sem fala.
+    """
+    ls = sorted(l for l in (lines or []) if l[1] > t0 and l[0] < t1)
+    if not ls:
+        return []
+    out, i = [], 0
+    while i < len(ls):
+        s0 = ls[i][0]
+        best, best_sc, j = None, -1e9, i
+        while j < len(ls) - 1:
+            e, nxt = ls[j][1], ls[j + 1][0]
+            ln = e - s0
+            if ln > max_len:
+                break
+            gap = nxt - e
+            if ln >= min_len and gap >= 0.6:
+                sc = min(gap, 3.0) * 2 - abs(ln - target) / 15        # pausa grande e perto do tamanho bom
+                if sc > best_sc:
+                    best, best_sc = j, sc
+                if gap >= 2.5 and ln >= target * 0.8:                # pausa bem clara: o assunto acabou
+                    best = j
+                    break
+            j += 1
+        if best is None:
+            best = min(j, len(ls) - 1)
+        a, b = max(t0, s0 - 0.3), min(t1, ls[best][1] + 0.6)
+        talk = sum(min(e, b) - max(s, a) for s, e, _ in ls[i:best + 1] if e > a and s < b)
+        if b - a >= 20 and talk / max(1.0, b - a) >= 0.45:
+            out.append((round(a, 2), round(b, 2)))
+        i = best + 1
+    return out
+
+
 def group_words(words, gap=0.6):
     """Junta as palavras em frases (quando não tem as frases guardadas)."""
     out, cur = [], []

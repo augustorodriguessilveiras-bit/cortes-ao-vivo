@@ -334,7 +334,7 @@ def _process(vod_id):
              f" (do {_hms(rs)} até o {_hms(re_)})" if ranged else "")
 
     can_listen = transcribe.available()
-    full = can_listen and bool(cfg.get("vod_listen_all"))
+    full = can_listen and (bool(cfg.get("vod_listen_all")) or theme == "podcast")   # podcast: ouve tudo pra achar os assuntos
     niv, aud = _cache(vod_id, "niveis.npy"), _cache(vod_id, "audio.m4a")
     if niv.exists() and (not full or aud.exists() or _cache(vod_id, "fala.json").exists()):
         levels = np.load(niv)                     # já ouvido antes do programa fechar
@@ -377,8 +377,14 @@ def _process(vod_id):
         if extra:
             log.info("🎬 Trecho de %s: %d momentos fortes; completei com mais %d dos melhores do trecho.", name, len(peaks), len(extra))
             peaks = list(peaks) + extra
-    parts = []
-    if theme == "futebol" and cfg.get("fut_parts"):
+    parts, kind = [], "react"
+    if theme == "podcast" and all_lines:
+        # podcast: quase o vídeo todo vira corte, cada um com um assunto inteiro (começo e fim certinhos)
+        mx = float((rules.for_channel(name) or {}).get("max_len") or 110)
+        parts = smart.topic_cuts(all_lines, 0, len(levels), min_len=min(35.0, mx * 0.5), max_len=mx, target=min(70.0, mx * 0.7))
+        peaks, kind = [], "assunto"
+        log.info("🎙 VOD de %s: a conversa foi dividida em %d cortes, cada um com um assunto inteiro.", name, len(parts))
+    elif theme == "futebol" and cfg.get("fut_parts"):
         # react inteiro em partes (Parte 1, Parte 2...), cobrindo o trecho todo, além dos cortes dos momentos
         lv = lambda t: float(levels[t]) if 0 <= t < len(levels) else None
         parts = smart.part_cuts(all_lines, lv, 0, len(levels), float(cfg["fut_part_len"]))
@@ -477,10 +483,11 @@ def _process(vod_id):
     for i, (a, b) in enumerate(parts, 1):
         if vod_id in _stop_ids:
             raise RuntimeError("cancelado")
-        _set(vod_id, status=f"montando a parte {i} de {len(parts)} do react", progress=0.85 + 0.15 * (i - 1) / len(parts))
+        _set(vod_id, status=f"montando {'o corte' if kind == 'assunto' else 'a parte'} {i} de {len(parts)}"
+             + ("" if kind == "assunto" else " do react"), progress=0.85 + 0.15 * (i - 1) / len(parts))
         a, b = a + rs, b + rs
         hh, mm, ss = int(a) // 3600, int(a) % 3600 // 60, int(a) % 60
-        h, vpath, thumb = clip_paths(f"vod{vod_id}", f"{name}_vod{vod_id}_parte{i:02d}")
+        h, vpath, thumb = clip_paths(f"vod{vod_id}", f"{name}_vod{vod_id}_{'assunto' if kind == 'assunto' else 'parte'}{i:02d}")
         if db.query("SELECT id FROM clips WHERE vod_id=? AND file_h=?", (vod_id, rel(h))):
             continue
         args = []
@@ -490,15 +497,23 @@ def _process(vod_id):
         render.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *args, "-t", f"{b - a:.2f}", *maps,
                     *render.venc("master"), *render.AENC, "-movflags", "+faststart", str(h)], timeout=1800)
         lines, speech, words = listen(h, 0, b - a)
-        m = part_meta(meta.make_meta(name, v["platform"], channel_url, [], speech=speech or [], theme=theme), i)
+        prev = [r["title"] for r in db.query("SELECT title FROM clips WHERE channel_name=? ORDER BY created_at DESC LIMIT 40", (name,))]
+        m = meta.make_meta(name, v["platform"], channel_url, [], speech=speech or [], theme=theme, avoid=prev,
+                           peak_rel=(b - a) / 2)
+        if kind != "assunto":
+            m = part_meta(m, i)
+        sc = quality.evaluate(5.0, speech, (b - a) / 2)["final"] if speech else 6.0
+        why = (f"🎙 assunto inteiro ({i} de {len(parts)}) · VOD {hh:02d}:{mm:02d}:{ss:02d}" if kind == "assunto"
+               else f"⚽ react em partes: parte {i} de {len(parts)} · VOD {hh:02d}:{mm:02d}:{ss:02d}")
         clip_id = db.insert("clips", {
-            "channel_id": 0, "channel_name": name, "peak_time": time.time(), "created_at": time.time(), "score": 6.0,
-            "reasons": f"⚽ react em partes: parte {i} de {len(parts)} · VOD {hh:02d}:{mm:02d}:{ss:02d}", "file_h": rel(h),
+            "channel_id": 0, "channel_name": name, "peak_time": time.time(), "created_at": time.time(), "score": sc,
+            "reasons": why, "file_h": rel(h),
             "platform": v["platform"], "url": channel_url, "cam": cam, "rendering": 1, "source": "vod", "vod_id": vod_id,
-            "part_n": i, **m, **extra_fields(h, 0, b - a, None, lines, words, theme, natural=False)})
+            "part_n": i if kind != "assunto" else None, **m, **extra_fields(h, 0, b - a, None, lines, words, theme, natural=False)})
         after_insert(clip_id)
-        log.info("⚽ parte %d de %d do react de %s pronta", i, len(parts), name)
-    _set(vod_id, status=f"pronto: {len(peaks)} cortes" + (f" + {len(parts)} partes do react" if parts else ""), progress=1)
+        log.info("✂ %s %d de %d de %s pronto", "corte" if kind == "assunto" else "parte", i, len(parts), name)
+    _set(vod_id, status=(f"pronto: {len(parts)} cortes (um por assunto)" if kind == "assunto" else
+                         f"pronto: {len(peaks)} cortes" + (f" + {len(parts)} partes do react" if parts else "")), progress=1)
     forget_cache(vod_id)
     log.info("🎬 VOD de %s pronto: %d cortes", name, len(peaks))
 
