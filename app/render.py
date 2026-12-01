@@ -971,76 +971,103 @@ def images_png(imgs, out, tw, th):
 
 def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx=None, wm_y=0,
                     cap_win=None, cap_yc=None, wm_xc=None, wm_pre="", zooms=None, fps="30", sub_idx=None, sub_y=None,
-                    blurs=None, game=None, scene=None, bot_idx=None, track=None, extra=None):
+                    blurs=None, game=None, scene=None, bot_idx=None, track=None, extra=None, stickers=None):
     """Monta o filtro do ffmpeg pro formato escolhido, com a faixa do título se tiver."""
     zp = lambda w, h: (f",zoompan=z='{zoom_expr(zooms)}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps={fps}"
                        if zooms else "")
-    if layout == "full":
-        # tela cheia: recorte vertical da imagem inteira, centrado no streamer
-        kfs = (scene or {}).get("kf")
-        cw_, ch_, cx, cy = kf_crop(lambda k: game_crop(vw, vh, W, H, focus_x * vw, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {}))), kfs)
-        if not kfs:
-            r = game_crop(vw, vh, W, H, focus_x * vw, game)
-            if track and len(track) > 1:
-                cx = _track_x(track, vw, even(r[2]))
-            elif track:
-                cx = int(min(max(0.0, track[0][1] * vw - r[2] / 2), vw - r[2]))
-        f = f"[0:v]crop={cw_}:{ch_}:{cx}:{cy},scale={W}:{H},setsar=1{zp(W, H)}[base]"
-        y = int(H * 0.70) - cap_h // 2
-    elif layout == "cam" and cam:
-        cx, cy, cw, ch = cam["x"] * vw, cam["y"] * vh, cam["w"] * vw, cam["h"] * vh
-        th = cam_top_h(vw, vh, cam, scene)
-        bh = H - th
-        view = (scene or {}).get("cam") or {}
-        aw_, ah_, ax, ay = kf_crop(lambda k: cam_crop(vw, vh, cam, th, dict(view, **({"x": k["x"], "y": k["y"]} if k else {}))),
-                                   (scene or {}).get("cam_kf"))
-        a = [0, 0, aw_, ah_]
-        g = list(cover_crop(0, 0, vw, vh, W, bh))
-        # se a câmera estiver num canto e invadir o recorte da gameplay, desloca o recorte pro outro lado
-        if cam["w"] < 0.5 and g[0] < cx + cw and g[0] + g[2] > cx:
-            if cx + cw / 2 >= vw / 2:
-                g[0] = max(0.0, min(g[0], cx - g[2]))
+    def build(game, scene, track):
+        if layout == "full":
+            # tela cheia: recorte vertical da imagem inteira, centrado no streamer
+            kfs = (scene or {}).get("kf")
+            cw_, ch_, cx, cy = kf_crop(lambda k: game_crop(vw, vh, W, H, focus_x * vw, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {}))), kfs)
+            if not kfs:
+                r = game_crop(vw, vh, W, H, focus_x * vw, game)
+                if track and len(track) > 1:
+                    cx = _track_x(track, vw, even(r[2]))
+                elif track:
+                    cx = int(min(max(0.0, track[0][1] * vw - r[2] / 2), vw - r[2]))
+            f = f"[0:v]crop={cw_}:{ch_}:{cx}:{cy},scale={W}:{H},setsar=1{zp(W, H)}[base]"
+            y = int(H * 0.70) - cap_h // 2
+        elif layout == "cam" and cam:
+            cx, cy, cw, ch = cam["x"] * vw, cam["y"] * vh, cam["w"] * vw, cam["h"] * vh
+            th = cam_top_h(vw, vh, cam, scene)
+            bh = H - th
+            view = (scene or {}).get("cam") or {}
+            aw_, ah_, ax, ay = kf_crop(lambda k: cam_crop(vw, vh, cam, th, dict(view, **({"x": k["x"], "y": k["y"]} if k else {}))),
+                                       (scene or {}).get("cam_kf"))
+            a = [0, 0, aw_, ah_]
+            g = list(cover_crop(0, 0, vw, vh, W, bh))
+            # se a câmera estiver num canto e invadir o recorte da gameplay, desloca o recorte pro outro lado
+            if cam["w"] < 0.5 and g[0] < cx + cw and g[0] + g[2] > cx:
+                if cx + cw / 2 >= vw / 2:
+                    g[0] = max(0.0, min(g[0], cx - g[2]))
+                else:
+                    g[0] = min(vw - g[2], max(g[0], cx + cw))
+            crop = lambda r: f"crop={even(r[2])}:{even(r[3])}:{int(r[0])}:{int(r[1])}"
+            if bot_idx is not None:
+                # suas imagens embaixo (já montadas numa imagem só)
+                bot = ""
+            elif (game or {}).get("fit"):
+                # "mostrar a tela inteira": a imagem toda encaixada embaixo, com fundo borrado nas sobras
+                fw = W if vw / vh >= W / bh else even(bh * vw / vh)
+                fh = even(fw * vh / vw)
+                bot = (f"[b]split=2[b1][b2];[b1]scale={W // 4}:{bh // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{bh // 4},"
+                       f"boxblur=6:3,eq=brightness=-0.1,scale={W}:{bh}:flags=bilinear[bbg];[b2]scale={even(fw)}:{fh},setsar=1[bfg];"
+                       f"[bbg][bfg]overlay=({W}-w)/2:({bh}-h)/2,setsar=1[bot]")
             else:
-                g[0] = min(vw - g[2], max(g[0], cx + cw))
-        crop = lambda r: f"crop={even(r[2])}:{even(r[3])}:{int(r[0])}:{int(r[1])}"
-        if bot_idx is not None:
-            # suas imagens embaixo (já montadas numa imagem só)
-            bot = ""
-        elif (game or {}).get("fit"):
-            # "mostrar a tela inteira": a imagem toda encaixada embaixo, com fundo borrado nas sobras
-            fw = W if vw / vh >= W / bh else even(bh * vw / vh)
-            fh = even(fw * vh / vw)
-            bot = (f"[b]split=2[b1][b2];[b1]scale={W // 4}:{bh // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{bh // 4},"
-                   f"boxblur=6:3,eq=brightness=-0.1,scale={W}:{bh}:flags=bilinear[bbg];[b2]scale={even(fw)}:{fh},setsar=1[bfg];"
-                   f"[bbg][bfg]overlay=({W}-w)/2:({bh}-h)/2,setsar=1[bot]")
+                gx0 = g[0] + g[2] / 2
+                bw_, bh_, bx, by = kf_crop(lambda k: game_crop(vw, vh, W, bh, gx0, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {}))),
+                                           (scene or {}).get("kf"))
+                bot = f"[b]crop={bw_}:{bh_}:{bx}:{by},scale={W}:{bh},setsar=1[bot]"
+            if bot_idx is not None:
+                # suas imagens embaixo: a câmera vai em cima numa tela do tamanho todo e as imagens entram por cima
+                # (mesmo jeito do título e da marca d'água; o "vstack" com imagem dava erro no ffmpeg novo do Windows)
+                f = (f"[0:v]crop={aw_}:{ah_}:{ax}:{ay},scale={W}:{th},setsar=1{zp(W, th)},pad={W}:{H}:0:0:color=black[top];"
+                     f"[{bot_idx}:v]format=rgba[bot];"
+                     f"[top][bot]overlay=0:{th}:shortest=1,drawbox=x=0:y={th - 3}:w={W}:h=6:color=black:t=fill[base]")
+            else:
+                f = (f"[0:v]split=2[a][b];[a]crop={aw_}:{ah_}:{ax}:{ay},scale={W}:{th},setsar=1{zp(W, th)}[top];"
+                     f"{bot};"
+                     f"[top][bot]vstack=2,drawbox=x=0:y={th - 3}:w={W}:h=6:color=black:t=fill[base]")
+            y = th - cap_h // 2
         else:
-            gx0 = g[0] + g[2] / 2
-            bw_, bh_, bx, by = kf_crop(lambda k: game_crop(vw, vh, W, bh, gx0, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {}))),
-                                       (scene or {}).get("kf"))
-            bot = f"[b]crop={bw_}:{bh_}:{bx}:{by},scale={W}:{bh},setsar=1[bot]"
+            # vídeo no meio (maior com o zoom do editor) e fundo borrado (mais escuro se você escolher)
+            fit_h, r = mid_crop(vw, vh, game)
+            mw_, mh_, mx_, my_ = kf_crop(lambda k: mid_crop(vw, vh, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {})))[1],
+                                         (scene or {}).get("kf"))
+            dark = max(0.0, min(1.0, float((scene or {}).get("bg_dark") or 0)))
+            bri = -0.08 - 0.84 * dark
+            f = (f"[0:v]split=2[a][b];[a]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
+                 f"boxblur=6:3,eq=brightness={bri:.3f},scale={W}:{H}:flags=bilinear[bg];"
+                 f"[b]crop={mw_}:{mh_}:{mx_}:{my_},scale={W}:{fit_h},setsar=1{zp(W, fit_h)}[fg];"
+                 f"[bg][fg]overlay=0:{(H - fit_h) // 2}[base]")
+            y = (H - fit_h) // 2 - cap_h // 2
+        return f, y
+
+    segs = sorted((scene or {}).get("segs") or [], key=lambda q: float(q.get("t") or 0))
+    if len(segs) > 1:
+        # você dividiu o corte em pedaços: cada pedaço com o seu enquadramento (câmera/vídeo/zoom), como num editor
+        segs[0] = dict(segs[0], t=0)
+        k = len(segs)
+        f = f"[0:v]split={k}" + "".join(f"[segsrc_{i}]" for i in range(k))
         if bot_idx is not None:
-            # suas imagens embaixo: a câmera vai em cima numa tela do tamanho todo e as imagens entram por cima
-            # (mesmo jeito do título e da marca d'água; o "vstack" com imagem dava erro no ffmpeg novo do Windows)
-            f = (f"[0:v]crop={aw_}:{ah_}:{ax}:{ay},scale={W}:{th},setsar=1{zp(W, th)},pad={W}:{H}:0:0:color=black[top];"
-                 f"[{bot_idx}:v]format=rgba[bot];"
-                 f"[top][bot]overlay=0:{th}:shortest=1,drawbox=x=0:y={th - 3}:w={W}:h=6:color=black:t=fill[base]")
-        else:
-            f = (f"[0:v]split=2[a][b];[a]crop={aw_}:{ah_}:{ax}:{ay},scale={W}:{th},setsar=1{zp(W, th)}[top];"
-                 f"{bot};"
-                 f"[top][bot]vstack=2,drawbox=x=0:y={th - 3}:w={W}:h=6:color=black:t=fill[base]")
-        y = th - cap_h // 2
+            f += f";[{bot_idx}:v]split={k}" + "".join(f"[imgs_{i}]" for i in range(k))
+        y = None
+        for i, sg in enumerate(segs):
+            a = float(sg.get("t") or 0)
+            b = float(segs[i + 1]["t"]) if i + 1 < k else (dur or 1e6) + 1
+            g_i = dict(game or {}, **{q: v for q, v in (sg.get("game") or {}).items() if v is not None})
+            sc_i = dict(scene or {}, kf=None, cam_kf=None,
+                        cam=dict((scene or {}).get("cam") or {}, **{q: v for q, v in (sg.get("cam") or {}).items() if v is not None}))
+            fi, yi = build(g_i, sc_i, None)
+            fi = re.sub(r"\[([a-z][a-z0-9_]*)\]", lambda m: f"[{m.group(1)}_{i}]", fi).replace("[0:v]", f"[seg_{i}]")
+            if bot_idx is not None:
+                fi = fi.replace(f"[{bot_idx}:v]", f"[imgs_{i}]")
+            f += f";[segsrc_{i}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[seg_{i}];{fi}"
+            y = yi if y is None else y
+        f += ";" + "".join(f"[base_{i}]" for i in range(k)) + f"concat=n={k}:v=1:a=0[base]"
     else:
-        # vídeo no meio (maior com o zoom do editor) e fundo borrado (mais escuro se você escolher)
-        fit_h, r = mid_crop(vw, vh, game)
-        mw_, mh_, mx_, my_ = kf_crop(lambda k: mid_crop(vw, vh, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {})))[1],
-                                     (scene or {}).get("kf"))
-        dark = max(0.0, min(1.0, float((scene or {}).get("bg_dark") or 0)))
-        bri = -0.08 - 0.84 * dark
-        f = (f"[0:v]split=2[a][b];[a]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
-             f"boxblur=6:3,eq=brightness={bri:.3f},scale={W}:{H}:flags=bilinear[bg];"
-             f"[b]crop={mw_}:{mh_}:{mx_}:{my_},scale={W}:{fit_h},setsar=1{zp(W, fit_h)}[fg];"
-             f"[bg][fg]overlay=0:{(H - fit_h) // 2}[base]")
-        y = (H - fit_h) // 2 - cap_h // 2
+        f, y = build(game, scene, track)
     # censura: aplicada no vídeo, por baixo do título, da legenda e da marca d'água (eles continuam legíveis)
     f = f.replace("[base]", "[base0]")
     chain, last = censor_chain("base0", blurs, dur)
@@ -1061,6 +1088,11 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
     else:
         f += ";[base]null[v0]"
     cur = "v0"
+    for k, (idx, sw, sx, sy, a, b) in enumerate(stickers or []):     # imagens soltas por cima do vídeo
+        b = min(b, dur) if dur and b < 1e5 else 1e9
+        f += (f";[{idx}:v]scale={even(sw)}:-2,format=rgba[stk{k}];[{cur}][stk{k}]overlay='{int(sx)}-w/2':'{int(sy)}-h/2':shortest=1:"
+              f"enable='between(t,{a:.2f},{b:.2f})'[v0s{k}]")
+        cur = f"v0s{k}"
     for k, (idx, ey, a, b) in enumerate(extra or []):     # outros textos que você colocou
         b = min(b, dur) if dur and b < 1e5 else 1e9
         f += (f";[{idx}:v]format=rgba[ex{k}];[{cur}][ex{k}]overlay=0:{int(ey)}:shortest=1:"
@@ -1186,11 +1218,21 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         ex_args += ["-loop", "1", "-t", f"{dur:.2f}", "-i", str(png)]
         ex_files.append(png)
         n_in += 1
+    st_list = []
+    for st_ in ((scene or {}).get("stickers") or [])[:8]:
+        fp = Path(C.CLIPS_DIR) / (st_.get("file") or "")
+        if not st_.get("file") or not fp.exists():
+            continue
+        st_list.append((n_in, W * max(0.05, min(1.0, float(st_.get("w") or 0.4))), W * float(st_.get("x") if st_.get("x") is not None else 0.5),
+                        H * float(st_.get("y") if st_.get("y") is not None else 0.5), float(st_.get("t0") or 0),
+                        float(st_["t1"]) if st_.get("t1") is not None else 1e9))
+        ex_args += ["-loop", "1", "-t", f"{dur:.2f}", "-i", str(fp)]
+        n_in += 1
     flt = vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur, wm_idx, wm_y,
                           cap_win=cap_win, cap_yc=(cap_y * H if cap_y is not None else None), wm_xc=wm_xc, wm_pre=wm_pre,
                           zooms=[z for z in (zooms or []) if z < dur - 1], fps=fps_of(h_path) if zooms else "30",
                           sub_idx=sub_idx, sub_y=sub_yc, blurs=blurs, game=game, scene=scene, bot_idx=bot_idx,
-                          extra=ex_list,
+                          extra=ex_list, stickers=st_list,
                           track=face_track(h_path, ts, dur) if track and layout == "full" and (game or {}).get("x") is None else None)
     afx, ainfo = audio_fix(h_path, ts, dur, audio_mode)
     afx += [f"afade=t=out:st={max(0.0, dur - 0.6):.2f}:d=0.6"] if dur > 3 else []

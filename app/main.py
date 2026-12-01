@@ -1313,15 +1313,17 @@ async def clip_img_upload(clip_id: int, request: Request):
     try:
         from PIL import Image
         import io
-        im = Image.open(io.BytesIO(data)).convert("RGB")
+        im = Image.open(io.BytesIO(data))
+        alpha = im.mode in ("RGBA", "LA", "P") and "A" in im.convert("RGBA").getbands()
+        im = im.convert("RGBA" if alpha else "RGB")
     except Exception:
         raise HTTPException(400, "Não consegui abrir essa imagem. Tente outra (JPG ou PNG).")
     d = C.CLIPS_DIR / "imagens"
     d.mkdir(parents=True, exist_ok=True)
-    f = d / f"corte{clip_id}_{int(time.time() * 1000)}.jpg"
+    f = d / f"corte{clip_id}_{int(time.time() * 1000)}.{'png' if alpha else 'jpg'}"   # PNG mantém o fundo transparente
     if max(im.size) > 2400:
         im.thumbnail((2400, 2400))
-    im.save(f, quality=92)
+    im.save(f, **({} if alpha else {"quality": 92}))
     return {"ok": True, "file": rel(f)}
 
 

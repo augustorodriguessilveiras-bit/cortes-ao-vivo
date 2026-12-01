@@ -200,6 +200,7 @@ details.meta[open] summary{margin-bottom:6px}
 .timeline .kfmark{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;background:#ffd400;border:2px solid #000;transform:rotate(45deg);cursor:pointer;z-index:2}
 .timeline .kfmark.cam{background:#7cf}
 .timeline .kfmark.auto{background:#3ddc84}
+.timeline .sgline{position:absolute;top:-4px;bottom:-4px;width:4px;margin-left:-2px;background:#ff3b3b;border-radius:2px;pointer-events:none;z-index:2}
 .cutbox{border:1px dashed var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .timeline .cutblk{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,rgba(255,60,60,.55) 0 5px,rgba(120,0,0,.55) 5px 10px);pointer-events:none;border-radius:3px}
 .edtabs{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:-18px;z-index:2;background:var(--panel);padding:8px 0;border-bottom:1px solid var(--line)}
@@ -562,6 +563,18 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
           <div class="edrow"><label class="small btn" style="cursor:pointer"><input type="file" class="scImgFile" data-i="1" accept="image/*" hidden>🖼 Imagem 2</label><label>Zoom <input type="range" class="scImgZ" data-i="1" min="1" max="3" step="0.05"></label><button class="small danger scImgDel" data-i="1">Tirar</button></div>
         </div>
 
+        <div class="cutbox">
+          <b>✂ Dividir em pedaços (cada pedaço com a sua câmera)</b>
+          <div class="muted" style="font-size:12px">Igual editor de vídeo: pare onde a cena muda e aperte <b>✂ Dividir aqui</b>. Depois, em cada pedaço, arraste a imagem / a câmera e mude o zoom: vale só pra aquele pedaço. As divisões aparecem como linhas vermelhas na linha do tempo.</div>
+          <div class="edrow"><button class="small primary" id="sgSplit">✂ Dividir aqui</button><button class="small danger" id="sgClear">Juntar tudo de novo</button><span id="sgInfo" class="muted" style="font-size:12px"></span></div>
+          <div id="sgList" class="bzlist"></div>
+        </div>
+        <div class="cutbox">
+          <b>🖼 Imagens soltas (põe e arrasta pra onde quiser)</b>
+          <div class="muted" style="font-size:12px">Funciona em qualquer formato. Arraste a imagem na prévia; PNG sem fundo fica sem fundo no vídeo.</div>
+          <div class="edrow"><label class="small btn" style="cursor:pointer"><input type="file" id="stkFile" accept="image/*" hidden>➕ Colocar imagem</label></div>
+          <div id="stkList" class="bzlist"></div>
+        </div>
         <div class="cutbox">
           <b>🎬 Movimento da câmera (keyframes)</b>
           <div class="muted" style="font-size:12px">Pra mudar o enquadramento durante o corte: pare o vídeo numa cena, arraste a imagem na prévia até ficar do jeito certo e aperte <b>📍 Marcar posição aqui</b>. Faça isso em cada cena. A imagem fica em cada posição e desliza pra próxima.</div>
@@ -1257,7 +1270,7 @@ function openEditor(c){
   try { ED.blurs = c.blurs ? JSON.parse(c.blurs) : []; } catch { ED.blurs = []; }
   ED.bsel = null; renderBz();
   ED.capSize = c.cap_size || 1; syncCapSize(); ED.auto = null; $("#trkToKf").hidden = true; $("#trkInfo").textContent = "";
-  setTimeout(() => { renderEx(); renderKf(); }, 0);
+  ED.segCur = null; setTimeout(() => { renderEx(); renderKf(); renderSegs(); renderStk(); }, 0);
   ED.wmSize = c.wm_size || 1; syncWmSize();
   try { ED.cuts = c.cuts ? JSON.parse(c.cuts) : []; } catch { ED.cuts = []; }
   ED.cutA = null;
@@ -1436,6 +1449,68 @@ $("#trkToKf").onclick = () => {
   const r = document.querySelector('input[name="kfT"][value="kf"]'); if (r) r.checked = true; renderKf();
   $("#trkInfo").textContent = "Viraram marcações ◆ amarelas: clique numa, arraste a imagem e marque de novo pra corrigir.";
 };
+/* ---- pedaços (dividir) */
+function segIdx(t){ const S = ED.scene.segs || []; let i = 0; S.forEach((s, k) => { if (t >= s.t) i = k; }); return i; }
+function segSnap(){ return { game: { x: ED.game.x, y: ED.game.y, zoom: ED.game.zoom || 1 }, cam: { ...(ED.scene.cam || {}) } }; }
+function renderSegs(){
+  const S = ED.scene.segs || [], tl = $("#edTl"); tl.querySelectorAll(".sgline").forEach(e => e.remove());
+  S.slice(1).forEach(s => { const d = document.createElement("div"); d.className = "sgline"; d.style.left = `${((ED.ts + s.t) / ED.dur * 100).toFixed(2)}%`; tl.appendChild(d); });
+  const L = clipLen();
+  $("#sgList").innerHTML = S.length > 1 ? S.map((s, i) => `<div class="edrow">${ED.segCur === i ? "▶" : "•"} <b style="color:var(--text)">Pedaço ${i + 1}</b> ${fmtT(s.t)} até ${fmtT(i + 1 < S.length ? S[i + 1].t : L)}
+    <button class="small" data-sg="go" data-i="${i}">Ir</button>${i ? `<button class="small" data-sg="join" data-i="${i}">Juntar com o anterior</button>` : ""}</div>`).join("") : "";
+  $("#sgInfo").textContent = S.length > 1 ? `${S.length} pedaços. O que você arrastar/mudar agora vale pro pedaço ${(ED.segCur ?? 0) + 1}.` : "";
+}
+$("#sgSplit").onclick = () => {
+  if (!ED.v) return; const t = +(ED.v.currentTime - ED.ts).toFixed(2);
+  if (t <= 0.3 || t >= clipLen() - 0.3) return toast("Ande o vídeo até o ponto onde a cena muda e aperte de novo.");
+  const S = ED.scene.segs && ED.scene.segs.length ? ED.scene.segs : [{ t: 0, ...segSnap() }];
+  if (S.some(s => Math.abs(s.t - t) < 0.3)) return toast("Já tem uma divisão aqui.");
+  const cur = S[segIdx.call(null, t)] || S[0];
+  ED.scene.segs = [...S, { t, game: { ...cur.game }, cam: { ...(cur.cam || {}) } }].sort((a, b) => a.t - b.t);
+  ED.segCur = null; renderSegs();
+  toast(`✂ Dividido em ${fmtT(t)}. Agora arraste a imagem pra esse pedaço novo.`);
+};
+$("#sgClear").onclick = () => { ED.scene.segs = []; ED.segCur = null; renderSegs(); };
+$("#sgList").addEventListener("click", e => { const b = e.target.closest("[data-sg]"); if (!b || !ED.v) return;
+  const S = ED.scene.segs, i = +b.dataset.i;
+  if (b.dataset.sg === "join"){ S.splice(i, 1); if (S.length < 2) ED.scene.segs = []; ED.segCur = null; renderSegs(); return; }
+  ED.v.pause(); ED.v.currentTime = ED.ts + S[i].t + 0.05; });
+// a cada quadro: carrega o enquadramento do pedaço onde o vídeo está; o que você mexer fica guardado nele
+function segTick(rel){
+  const S = ED.scene.segs; if (!S || S.length < 2) return;
+  const i = segIdx(rel);
+  if (i !== ED.segCur){ ED.segCur = i; const s = S[i];
+    Object.assign(ED.game, { x: s.game?.x ?? null, y: s.game?.y ?? null, zoom: s.game?.zoom ?? 1 }); ED.scene.cam = { ...(s.cam || {}) };
+    syncGame(); syncScene(); renderSegs(); }
+  else Object.assign(S[i], segSnap());
+}
+/* ---- imagens soltas */
+function renderStk(){
+  const T = ED.scene.stickers || [];
+  $("#stkList").innerHTML = T.map((s, i) => `<div class="edrow">🖼 Imagem ${i + 1}
+    <label>Tamanho <input type="range" data-stk="${i}" min="0.08" max="1" step="0.02" value="${s.w || 0.4}"></label>
+    <span>⏱ ${fmtT(s.t0 || 0)} até ${s.t1 == null ? "o fim" : fmtT(s.t1)}</span>
+    <button class="small" data-stkb="t0" data-i="${i}">Aparecer daqui</button><button class="small" data-stkb="t1" data-i="${i}">Sumir aqui</button>
+    <button class="small" data-stkb="all" data-i="${i}">O corte todo</button><button class="small danger" data-stkb="del" data-i="${i}">Tirar</button></div>`).join("");
+}
+$("#stkFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f || !ED.c) return; toast("Enviando a imagem…");
+  try { const r = await fetch(`/api/clips/${ED.c.id}/img`, { method: "POST", body: f, headers: { "X-Filename": encodeURIComponent(f.name) } });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.detail || "Não deu pra enviar a imagem.");
+    ED.scene.stickers = [...(ED.scene.stickers || []), { file: j.file, x: 0.5, y: 0.3, w: 0.4, t0: 0, t1: null }]; renderStk();
+    toast("Imagem colocada! Arraste ela na prévia."); } catch (err) { toast(err.message); }
+};
+$("#stkList").addEventListener("input", e => { const el = e.target.closest("[data-stk]"); if (el) ED.scene.stickers[+el.dataset.stk].w = +el.value; });
+$("#stkList").addEventListener("click", e => { const b = e.target.closest("[data-stkb]"); if (!b || !ED.v) return;
+  const T = ED.scene.stickers, i = +b.dataset.i, now = Math.max(0, +(ED.v.currentTime - ED.ts).toFixed(1));
+  if (b.dataset.stkb === "del") T.splice(i, 1); else if (b.dataset.stkb === "all"){ T[i].t0 = 0; T[i].t1 = null; } else T[i][b.dataset.stkb] = now;
+  renderStk(); });
+function drawStickers(ctx, W, H, t){
+  return (ED.scene.stickers || []).map(s => { const o = imgObj(s.file); if (!o) return null;
+    const w = W * (s.w || 0.4), h = w * o.naturalHeight / o.naturalWidth, x = (s.x ?? 0.5) * W - w / 2, y = (s.y ?? 0.5) * H - h / 2;
+    ctx.save(); ctx.globalAlpha = t >= (s.t0 || 0) && t <= (s.t1 ?? 1e9) ? 1 : 0.35; ctx.drawImage(o, x, y, w, h); ctx.restore();
+    return { x, y, w, h }; });
+}
 function kfMarks(){
   const tl = $("#edTl"); tl.querySelectorAll(".kfmark").forEach(e => e.remove());
   if (!ED.dur || !ED.scene) return;
@@ -1567,7 +1642,7 @@ function syncEditor(){
   $("#edTs").value = ED.ts; $("#edTe").value = ED.te; $("#edTsO").textContent = fmtT(ED.ts); $("#edTeO").textContent = fmtT(ED.te);
   const K = keptLen();
   $("#edDur").textContent = K < L - 0.05 ? `${K.toFixed(1)} s (tirando os pedaços)` : `${L.toFixed(1)} s`;
-  renderCuts(); if (typeof kfMarks === "function") kfMarks();
+  renderCuts(); if (typeof kfMarks === "function"){ kfMarks(); renderSegs(); }
   for (const id of ["edCa", "edCb"]){ $("#" + id).max = L.toFixed(1); }
   $("#edCa").value = ED.ca; $("#edCb").value = Math.min(ED.cb, L);
   $("#edCaO").textContent = `${ED.ca.toFixed(1)} s`; $("#edCbO").textContent = ED.cb >= L - 0.05 ? "no fim" : `${ED.cb.toFixed(1)} s`;
@@ -1588,6 +1663,7 @@ function edLoop(){
     if (!v.paused){ const cut = (ED.cuts || []).find(([a, b]) => v.currentTime >= a && v.currentTime < b - 0.05); if (cut) v.currentTime = cut[1]; }
     if (!v.paused && v.currentTime >= ED.te){ v.pause(); edMusicPlay(false); v.currentTime = ED.ts; $("#edPlay").textContent = "▶ Tocar"; }
     const rel = v.currentTime - ED.ts, inWin = rel >= ED.ca && rel <= ED.cb;
+    if (!ED.drag) segTick(rel);
     const c = ED.c, lay = edLayout(), cv = $("#edCanvas");
     // fora do tempo do texto ele aparece apagadinho, só pra dar pra arrastar
     ED.rects = drawVertical(cv.getContext("2d"), v, v.videoWidth, v.videoHeight, lay === "cam" ? c.cam : null, cv.width, cv.height,
@@ -1597,6 +1673,7 @@ function edLoop(){
           game: { ...ED.game, ...(kfAt(ED.scene.kf, rel) || {}) },
           scene: ED.mode === "full" ? {} : { ...ED.scene, cam: { ...(ED.scene.cam || {}), ...(kfAt(ED.scene.cam_kf, rel) || {}) } } } : { scene: ED.mode === "full" ? {} : ED.scene, game: ED.game }), wmSize: ED.wmSize, beforeCaption: (cx, W, H) => drawCensors(cx, W, H, rel),
         wm: ED.wm ? (ED.wm.lowerOf ? (lowerImg(ED.wm.lowerOf) ? { img: lowerImg(ED.wm.lowerOf), x: ED.wm.x, y: ED.wm.y, wf: ED.wm.lowerOf.lower_wf, auto: ED.wm.auto, set: p => Object.assign(ED.wm, p) } : null) : ED.wm) : null });
+    ED.rects.stkRects = drawStickers(cv.getContext("2d"), cv.width, cv.height, rel);
     if (ED.rects.camRect){ const cx = cv.getContext("2d"), W = cv.width, y = ED.rects.camRect.h, hw = W * 0.2, hh = Math.max(8, W * 0.022);
       cx.save(); cx.fillStyle = "#fff"; cx.strokeStyle = "#000"; cx.lineWidth = 2; cx.beginPath(); cx.roundRect(W / 2 - hw / 2, y - hh / 2, hw, hh, hh / 2); cx.fill(); cx.stroke();
       cx.fillStyle = "#000"; cx.font = `bold ${Math.round(hh * 0.9)}px sans-serif`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText("↕", W / 2, y + 1); cx.restore(); }
@@ -1678,8 +1755,10 @@ $("#edCanvas").addEventListener("pointerdown", e => {
     ED.bsel = hit; renderBz(); ED.drag = { what: "bzmove", i: hit, dx: p.x / W - bz[hit].x, dy: p.y / H - bz[hit].y };
     cv.setPointerCapture(e.pointerId); cv.classList.add("drag"); return;
   }
+  const stHit = (R.stkRects || []).map((r, i) => [r, i]).reverse().find(([r]) => inRect(p, r));
   const exHit = (R.exRects || []).findIndex(r => inRect(p, r));
-  if (exHit >= 0) ED.drag = { what: "ex", i: exHit, dy: p.y - (R.exRects[exHit].y + R.exRects[exHit].h / 2) };
+  if (stHit){ const [r, i] = stHit; ED.drag = { what: "stk", i, dx: p.x - (r.x + r.w / 2), dy: p.y - (r.y + r.h / 2) }; }
+  else if (exHit >= 0) ED.drag = { what: "ex", i: exHit, dy: p.y - (R.exRects[exHit].y + R.exRects[exHit].h / 2) };
   else if (R.camRect && Math.abs(p.y - R.camRect.h) <= cv.height * 0.025 && Math.abs(p.x - cv.width / 2) <= cv.width * 0.14) ED.drag = { what: "camh" };
   else if (inRect(p, R.wmRect)) ED.drag = { what: "wm", dx: p.x - (R.wmRect.x + R.wmRect.w / 2), dy: p.y - (R.wmRect.y + R.wmRect.h / 2) };
   else if (ED.on && inRect(p, R.capRect)) ED.drag = { what: "cap", dy: p.y - (R.capRect.y + R.capRect.h / 2) };
@@ -1701,6 +1780,8 @@ $("#edCanvas").addEventListener("pointerdown", e => {
 $("#edCanvas").addEventListener("pointermove", e => {
   if (!ED.drag){ const R = ED.rects || {}, p = edPt(e), cv = $("#edCanvas");
     cv.style.cursor = R.camRect && Math.abs(p.y - R.camRect.h) <= cv.height * 0.025 && Math.abs(p.x - cv.width / 2) <= cv.width * 0.14 ? "ns-resize" : ""; return; } const p = edPt(e), cv = $("#edCanvas");
+  if (ED.drag.what === "stk"){ const s = ED.scene.stickers[ED.drag.i];
+    s.x = Math.min(1, Math.max(0, (p.x - ED.drag.dx) / cv.width)); s.y = Math.min(1, Math.max(0, (p.y - ED.drag.dy) / cv.height)); return; }
   if (ED.drag.what === "ex"){ ED.scene.texts[ED.drag.i].y = Math.min(0.97, Math.max(0.03, (p.y - ED.drag.dy) / cv.height)); return; }
   if (ED.drag.what === "camh"){
     ED.scene.cam_h = Math.min(0.75, Math.max(0.2, p.y / cv.height)); syncScene(); return;
