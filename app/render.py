@@ -920,6 +920,21 @@ def censor_chain(src, blurs, dur):
     return f, cur
 
 
+def mid_top(fit_h, scene=None):
+    """Onde fica o topo do vídeo do meio (você pode subir/descer no editor: scene.mid_y = centro, 0 a 1)."""
+    my = (scene or {}).get("mid_y")
+    if my is None:
+        return (H - fit_h) // 2
+    return int(max(0, min(H - fit_h, float(my) * H - fit_h / 2)))
+
+
+def mid_left(mws, scene=None):
+    """Lado esquerdo do vídeo do meio (scene.mid_x = centro, 0 a 1), quando ele é menor que a tela."""
+    mx = (scene or {}).get("mid_x")
+    w = W * mws
+    return int(max(0, min(W - w, (0.5 if mx is None else float(mx)) * W - w / 2)))
+
+
 def mid_crop(vw, vh, game):
     """Formato 'só o vídeo' no meio: altura na tela e recorte do vídeo, com o zoom (e a posição) do editor."""
     z = max(1.0, min(4.0, float((game or {}).get("zoom") or 1)))
@@ -1033,15 +1048,16 @@ def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx
         else:
             # vídeo no meio (maior com o zoom do editor) e fundo borrado (mais escuro se você escolher)
             fit_h, r = mid_crop(vw, vh, game)
+            mws = max(0.3, min(1.0, float((scene or {}).get("mid_w") or 1.0)))    # tamanho do vídeo na tela
             mw_, mh_, mx_, my_ = kf_crop(lambda k: mid_crop(vw, vh, dict(game or {}, **({"x": k["x"], "y": k["y"]} if k else {})))[1],
                                          (scene or {}).get("kf"))
             dark = max(0.0, min(1.0, float((scene or {}).get("bg_dark") or 0)))
             bri = -0.08 - 0.84 * dark
             f = (f"[0:v]split=2[a][b];[a]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
                  f"boxblur=6:3,eq=brightness={bri:.3f},scale={W}:{H}:flags=bilinear[bg];"
-                 f"[b]crop={mw_}:{mh_}:{mx_}:{my_},scale={W}:{fit_h},setsar=1{zp(W, fit_h)}[fg];"
-                 f"[bg][fg]overlay=0:{(H - fit_h) // 2}[base]")
-            y = (H - fit_h) // 2 - cap_h // 2
+                 f"[b]crop={mw_}:{mh_}:{mx_}:{my_},scale={even(W * mws)}:{even(fit_h * mws)},setsar=1{zp(even(W * mws), even(fit_h * mws))}[fg];"
+                 f"[bg][fg]overlay={mid_left(mws, scene)}:{mid_top(even(fit_h * mws), scene)}[base]")
+            y = mid_top(even(fit_h * mws), scene) - cap_h // 2
         return f, y
 
     segs = sorted((scene or {}).get("segs") or [], key=lambda q: float(q.get("t") or 0))
@@ -1119,7 +1135,7 @@ def _above_caption(vw, vh, layout, cam, cap_h, cap_y, item_h, gap=8, scene=None)
     elif layout == "full":
         center = H * 0.70
     else:
-        center = (H - mid_crop(vw, vh, None)[0]) // 2
+        center = mid_top(mid_crop(vw, vh, None)[0], scene)
     if cap_y is not None:
         center = cap_y * H
     top = center - (cap_h / 2 if cap_h else 0)

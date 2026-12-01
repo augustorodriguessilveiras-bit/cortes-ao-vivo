@@ -588,6 +588,10 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
         <div class="edrow"><label>Zoom <input type="range" id="gmZoom" min="1" max="3" step="0.05"></label><output id="gmZoomO"></output></div>
         <div class="edrow"><label class="switch"><input type="checkbox" id="gmFit"> Mostrar a tela inteira (sem cortar, com fundo borrado)</label>
           <button class="small" id="gmAuto">Voltar ao automático</button></div>
+        <div class="edrow"><label>↕ Altura do vídeo na tela <input type="range" id="midY" min="0" max="1" step="0.01"></label><output id="midYO"></output></div>
+        <div class="edrow">Arrastar o vídeo na prévia: <label class="switch"><input type="radio" name="midDrag" value="pan" checked> muda o pedaço que aparece</label><label class="switch"><input type="radio" name="midDrag" value="move"> move o vídeo na tela (livre)</label></div>
+        <div class="edrow"><label>🔲 Tamanho do vídeo na tela <input type="range" id="midW" min="0.3" max="1" step="0.01"></label><output id="midWO"></output></div>
+        <div class="edrow">Vídeo: <button class="small" data-midy="0">Bem em cima</button><button class="small" data-midy="0.3">Mais pra cima</button><button class="small" data-midy="def">Meio</button><button class="small" data-midy="0.7">Mais pra baixo</button><button class="small" data-midy="1">Bem embaixo</button></div>
         <div class="edrow"><label>🌑 Escurecer o fundo borrado <input type="range" id="bgDark" min="0" max="1" step="0.05"></label><output id="bgDarkO"></output></div>
         <div class="muted" style="font-size:12px">Quando o corte é "só o vídeo" (vídeo no meio com fundo borrado): o <b>Zoom</b> deixa o vídeo do meio maior (arraste ele na prévia pra escolher o pedaço) e essa barra escurece o fundo.</div>
 
@@ -763,9 +767,13 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
       ctx.drawImage(img, ...coverCrop(0, 0, vw, vh, W, H), 0, 0, W, H); ctx.restore();
       const z = Math.max(1, Math.min(4, +G.zoom || 1)), base = W * vh / vw, fitH = Math.min(H, base * z);
       const r = gameCrop(vw, vh, W, fitH, vw / 2, { x: G.x, y: G.y, zoom: base * z / fitH });
-      ctx.drawImage(img, ...r, 0, (H - fitH) / 2, W, fitH);
-      gameRect = { src: r, top: (H - fitH) / 2, h: fitH };
-      yDef = (H - fitH) / 2;
+      const SCm = opts.scene || {}, ws = Math.max(0.3, Math.min(1, +SCm.mid_w || 1)), dw = W * ws, dh = fitH * ws;
+      const my = SCm.mid_y, top = my == null ? (H - dh) / 2 : Math.max(0, Math.min(H - dh, my * H - dh / 2));
+      const left = Math.max(0, Math.min(W - dw, (SCm.mid_x ?? 0.5) * W - dw / 2));
+      ctx.drawImage(img, ...r, left, top, dw, dh);
+      if (ws < 0.999){ ctx.save(); ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.setLineDash([6, 4]); ctx.strokeRect(left, top, dw, dh); ctx.restore(); }
+      gameRect = { src: r, top, h: dh, left, w: dw, mid: true };
+      yDef = top;
     }
   }
   if (opts.beforeCaption) opts.beforeCaption(ctx, W, H);
@@ -1276,7 +1284,7 @@ function openEditor(c){
   ED.cutA = null;
   try { ED.scene = c.scene ? JSON.parse(c.scene) : {}; } catch { ED.scene = {}; }
   ED.scene.imgs = ED.scene.imgs || [];
-  $("#bgDark").value = ED.scene.bg_dark || 0; $("#bgDarkO").textContent = Math.round((ED.scene.bg_dark || 0) * 100) + "%";
+  syncMidY(); $("#bgDark").value = ED.scene.bg_dark || 0; $("#bgDarkO").textContent = Math.round((ED.scene.bg_dark || 0) * 100) + "%";
   $("#scTrack").checked = ED.scene.track != null ? !!ED.scene.track : c.theme === "podcast";
   ED.mode = c.layout === "full" ? "full" : c.layout === "cam" ? (ED.scene.bot === "imgs" ? "imgs" : "cam") : c.layout === "game" ? "cam" : "auto";
   syncScene();
@@ -1395,6 +1403,11 @@ $("#scTrack").onchange = e => {
     else toast("Ligado! Ao salvar, o vídeo vai focar sozinho em quem está falando. (A prévia não mostra as trocas, só o vídeo final.)", 6000);
   }
 };
+function syncMidY(){ const v = ED.scene.mid_y; $("#midY").value = v ?? 0.5; $("#midYO").textContent = v == null ? "meio" : Math.round(v * 100) + "%";
+  $("#midW").value = ED.scene.mid_w || 1; $("#midWO").textContent = Math.round((ED.scene.mid_w || 1) * 100) + "%"; }
+$("#midW").oninput = e => { ED.scene.mid_w = +e.target.value; syncMidY(); };
+$("#midY").oninput = e => { ED.scene.mid_y = +e.target.value; syncMidY(); };
+document.querySelectorAll("[data-midy]").forEach(b => b.onclick = () => { ED.scene.mid_y = b.dataset.midy === "def" ? null : +b.dataset.midy; syncMidY(); });
 $("#bgDark").oninput = e => { ED.scene.bg_dark = +e.target.value; $("#bgDarkO").textContent = Math.round(ED.scene.bg_dark * 100) + "%"; };
 $("#scCamH").oninput = e => { ED.scene.cam_h = +e.target.value; syncScene(); };
 $("#scCamZ").oninput = e => { ED.scene.cam = { ...(ED.scene.cam || {}), zoom: +e.target.value }; syncScene(); };
@@ -1770,9 +1783,13 @@ $("#edCanvas").addEventListener("pointerdown", e => {
     const r = R.camRect.src, v = ED.v;
     ED.drag = { what: "cam", px: p.x, py: p.y, cx: r[0] + r[2] / 2, cy: r[1] + r[3] / 2, sx: r[2] / cv.width, sy: r[3] / R.camRect.h, vw: v.videoWidth, vh: v.videoHeight };
   }
+  else if (R.gameRect && R.gameRect.mid && (document.querySelector('input[name="midDrag"]:checked') || {}).value === "move"
+           && p.y >= R.gameRect.top && p.y <= R.gameRect.top + R.gameRect.h && p.x >= R.gameRect.left && p.x <= R.gameRect.left + R.gameRect.w){
+    ED.drag = { what: "midmove", dx: p.x - (R.gameRect.left + R.gameRect.w / 2), dy: p.y - (R.gameRect.top + R.gameRect.h / 2) };
+  }
   else if (R.gameRect && !ED.game.fit && p.y >= R.gameRect.top && p.y <= R.gameRect.top + R.gameRect.h){
     const r = R.gameRect.src, v = ED.v;
-    ED.drag = { what: "game", px: p.x, py: p.y, cx: r[0] + r[2] / 2, cy: r[1] + r[3] / 2, sx: r[2] / cv.width, sy: r[3] / R.gameRect.h, vw: v.videoWidth, vh: v.videoHeight };
+    ED.drag = { what: "game", px: p.x, py: p.y, cx: r[0] + r[2] / 2, cy: r[1] + r[3] / 2, sx: r[2] / (R.gameRect.w || cv.width), sy: r[3] / R.gameRect.h, vw: v.videoWidth, vh: v.videoHeight };
   }
   else return;
   cv.setPointerCapture(e.pointerId); cv.classList.add("drag");
@@ -1780,6 +1797,9 @@ $("#edCanvas").addEventListener("pointerdown", e => {
 $("#edCanvas").addEventListener("pointermove", e => {
   if (!ED.drag){ const R = ED.rects || {}, p = edPt(e), cv = $("#edCanvas");
     cv.style.cursor = R.camRect && Math.abs(p.y - R.camRect.h) <= cv.height * 0.025 && Math.abs(p.x - cv.width / 2) <= cv.width * 0.14 ? "ns-resize" : ""; return; } const p = edPt(e), cv = $("#edCanvas");
+  if (ED.drag.what === "midmove"){
+    ED.scene.mid_x = +Math.min(1, Math.max(0, (p.x - ED.drag.dx) / cv.width)).toFixed(3);
+    ED.scene.mid_y = +Math.min(1, Math.max(0, (p.y - ED.drag.dy) / cv.height)).toFixed(3); syncMidY(); return; }
   if (ED.drag.what === "stk"){ const s = ED.scene.stickers[ED.drag.i];
     s.x = Math.min(1, Math.max(0, (p.x - ED.drag.dx) / cv.width)); s.y = Math.min(1, Math.max(0, (p.y - ED.drag.dy) / cv.height)); return; }
   if (ED.drag.what === "ex"){ ED.scene.texts[ED.drag.i].y = Math.min(0.97, Math.max(0.03, (p.y - ED.drag.dy) / cv.height)); return; }
