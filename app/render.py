@@ -659,6 +659,67 @@ def _frames_faces(h_path, fracs=(0.15, 0.3, 0.45, 0.6, 0.75, 0.9)):
     return out
 
 
+def face_track(h_path, ts, dur, step=1.0):
+    """
+    Podcast/vídeo com várias pessoas: onde está a pessoa que aparece em cada momento.
+    Retorna [(início em s contando do começo do corte, centro x de 0 a 1)] — troca de pessoa como num corte editado.
+    """
+    import cv2
+    import shutil as _sh
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="rostos_"))
+    try:
+        run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{ts:.2f}", "-t", f"{dur:.2f}", "-i", str(h_path),
+             "-vf", f"fps=1/{step},scale=640:-2", "-q:v", "5", str(d / "%05d.jpg")], timeout=600)
+        casc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_alt2.xml")
+        pts, prev = [], None
+        for i, f in enumerate(sorted(d.glob("*.jpg"))):
+            img = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
+            if img is None:
+                pts.append(prev)
+                continue
+            ih, iw = img.shape
+            faces = [((x + w / 2) / iw, w / iw) for x, y, w, h in
+                     casc.detectMultiScale(img, scaleFactor=1.1, minNeighbors=6, minSize=(int(iw * 0.05), int(iw * 0.05)))]
+            if faces:
+                big = max(faces, key=lambda q: q[1])
+                keep = [q for q in faces if prev is not None and abs(q[0] - prev) < 0.08 and q[1] >= big[1] * 0.6]
+                prev = (keep[0] if keep else big)[0]          # fica na mesma pessoa se ela ainda aparece bem
+            pts.append(prev)
+    except Exception:
+        log.debug("não deu pra seguir os rostos", exc_info=True)
+        return []
+    finally:
+        _sh.rmtree(d, ignore_errors=True)
+    first = next((p for p in pts if p is not None), None)
+    if first is None:
+        return []
+    segs, cur, cand, cand_n = [(0.0, first)], first, None, 0
+    for i, p in enumerate(pts):
+        p = cur if p is None else p
+        if abs(p - cur) < 0.08:
+            cand, cand_n = None, 0
+            continue
+        if cand is not None and abs(p - cand) < 0.08:
+            cand_n += 1
+        else:
+            cand, cand_n = p, 1
+        if cand_n >= 2 and i * step - segs[-1][0] >= 1.5:     # mudou mesmo (2 quadros seguidos): troca a pessoa
+            t0 = (i - 1) * step
+            segs.append((round(t0, 2), cand))
+            cur, cand, cand_n = cand, None, 0
+    return segs[:60]
+
+
+def _track_x(segs, vw, w):
+    """Expressão do ffmpeg pro x do recorte, trocando de pessoa nos momentos certos."""
+    xs = [int(min(max(0.0, cx * vw - w / 2), vw - w)) for _, cx in segs]
+    expr = str(xs[-1])
+    for (t, _), x in reversed(list(zip(segs[1:], xs[:-1]))):
+        expr = f"if(lt(t\\,{t:.2f})\\,{x}\\,{expr})"
+    return expr
+
+
 def find_webcam(frames, vw, vh):
     """
     Acha a webcam do streamer: um rosto pequeno que fica PARADO no mesmo lugar em vários quadros
@@ -840,14 +901,17 @@ def images_png(imgs, out, tw, th):
 
 def vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur=0, wm_idx=None, wm_y=0,
                     cap_win=None, cap_yc=None, wm_xc=None, wm_pre="", zooms=None, fps="30", sub_idx=None, sub_y=None,
-                    blurs=None, game=None, scene=None, bot_idx=None):
+                    blurs=None, game=None, scene=None, bot_idx=None, track=None):
     """Monta o filtro do ffmpeg pro formato escolhido, com a faixa do título se tiver."""
     zp = lambda w, h: (f",zoompan=z='{zoom_expr(zooms)}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps={fps}"
                        if zooms else "")
     if layout == "full":
         # tela cheia: recorte vertical da imagem inteira, centrado no streamer
         r = game_crop(vw, vh, W, H, focus_x * vw, game)       # zoom/posição escolhidos no editor
-        f = f"[0:v]crop={even(r[2])}:{even(r[3])}:{int(r[0])}:{int(r[1])},scale={W}:{H},setsar=1{zp(W, H)}[base]"
+        cx = _track_x(track, vw, even(r[2])) if track and len(track) > 1 else int(r[0])
+        if track and len(track) == 1:
+            cx = int(min(max(0.0, track[0][1] * vw - r[2] / 2), vw - r[2]))
+        f = f"[0:v]crop={even(r[2])}:{even(r[3])}:{cx}:{int(r[1])},scale={W}:{H},setsar=1{zp(W, H)}[base]"
         y = int(H * 0.70) - cap_h // 2
     elif layout == "cam" and cam:
         cx, cy, cw, ch = cam["x"] * vw, cam["y"] * vh, cam["w"] * vw, cam["h"] * vh
@@ -942,7 +1006,7 @@ def _above_caption(vw, vh, layout, cam, cap_h, cap_y, item_h, gap=8, scene=None)
 
 def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout="auto", watermark=None,
                   trim=None, cap_win=None, cap_y=None, wm_pos=None, audio_mode="auto", subs=None, sub_y=None, zooms=None,
-                  styles=None, blurs=None, game=None, cap_scale=1.0, music=None, scene=None, wm_scale=1.0):
+                  styles=None, blurs=None, game=None, cap_scale=1.0, music=None, scene=None, wm_scale=1.0, track=False):
     """
     Monta o vertical. layout: 'auto' (decide sozinho), 'cam', 'full' ou 'game'. Retorna o formato usado.
     trim: (início, fim) em segundos dentro do corte · cap_win: (aparece, some) do texto, contando do início do corte
@@ -1019,7 +1083,8 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
     flt = vertical_filter(vw, vh, layout, cam, focus_x, cap_h, cap_secs, dur, wm_idx, wm_y,
                           cap_win=cap_win, cap_yc=(cap_y * H if cap_y is not None else None), wm_xc=wm_xc, wm_pre=wm_pre,
                           zooms=[z for z in (zooms or []) if z < dur - 1], fps=fps_of(h_path) if zooms else "30",
-                          sub_idx=sub_idx, sub_y=sub_yc, blurs=blurs, game=game, scene=scene, bot_idx=bot_idx)
+                          sub_idx=sub_idx, sub_y=sub_yc, blurs=blurs, game=game, scene=scene, bot_idx=bot_idx,
+                          track=face_track(h_path, ts, dur) if track and layout == "full" and (game or {}).get("x") is None else None)
     afx, ainfo = audio_fix(h_path, ts, dur, audio_mode)
     afx += [f"afade=t=out:st={max(0.0, dur - 0.6):.2f}:d=0.6"] if dur > 3 else []
     afade = ["-af", ",".join(afx)] if afx else []

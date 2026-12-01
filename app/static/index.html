@@ -539,6 +539,7 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
 
         <h3>📐 Montagem da tela</h3>
         <div class="edrow" id="scMode"><button class="small" data-mode="auto">Automático</button><button class="small" data-mode="cam">Câmera + vídeo</button><button class="small" data-mode="full">Só a câmera</button><button class="small" data-mode="imgs">Câmera + imagens</button></div>
+        <label class="switch" id="scTrackRow"><input type="checkbox" id="scTrack"> 🎯 Seguir a pessoa que aparece (podcast: o vídeo em pé vai trocando de pessoa sozinho)</label>
         <div id="scCamBox">
           <div class="muted" style="font-size:12px">Arraste a câmera (parte de cima) na prévia pra mover. Pra deixar a câmera <b>maior ou menor</b>, puxe a <b>barrinha branca ↕</b> no meio da linha embaixo dela.</div>
           <div class="edrow"><label>Tamanho da câmera <input type="range" id="scCamH" min="0.2" max="0.75" step="0.01"></label><output id="scCamHO"></output></div>
@@ -1233,6 +1234,7 @@ function openEditor(c){
   ED.cutA = null;
   try { ED.scene = c.scene ? JSON.parse(c.scene) : {}; } catch { ED.scene = {}; }
   ED.scene.imgs = ED.scene.imgs || [];
+  $("#scTrackRow").hidden = c.theme !== "podcast"; $("#scTrack").checked = ED.scene.track !== false;
   ED.mode = c.layout === "full" ? "full" : c.layout === "cam" ? (ED.scene.bot === "imgs" ? "imgs" : "cam") : c.layout === "game" ? "cam" : "auto";
   syncScene();
   ED.musicVol = c.music_vol ?? 0.25; ED.music = c.music_file || null; syncMusic();
@@ -1341,6 +1343,7 @@ document.querySelectorAll("#scMode button").forEach(b => b.onclick = () => {
   if (ED.mode === "full") ED.game = { x: null, y: null, zoom: 1, fit: false };
   syncScene(); syncGame();
 });
+$("#scTrack").onchange = e => { ED.scene.track = e.target.checked; if (e.target.checked){ ED.game.x = null; ED.game.y = null; } };
 $("#scCamH").oninput = e => { ED.scene.cam_h = +e.target.value; syncScene(); };
 $("#scCamZ").oninput = e => { ED.scene.cam = { ...(ED.scene.cam || {}), zoom: +e.target.value }; syncScene(); };
 $("#scCamAuto").onclick = () => { delete ED.scene.cam; delete ED.scene.cam_h; syncScene(); };
@@ -1600,7 +1603,7 @@ async function saveEditor(reset){
         game_zoom: ED.game.zoom && ED.game.zoom > 1.001 ? +(+ED.game.zoom).toFixed(3) : null, game_fit: ED.game.fit ? true : null,
         layout: ED.mode === "imgs" ? "cam" : ED.mode,
         cuts: cutsIn().length ? cutsIn() : null,
-        scene: ED.mode === "full" ? null : { ...ED.scene, bot: ED.mode === "imgs" ? "imgs" : "video", imgs: ED.mode === "imgs" ? ED.scene.imgs.filter(Boolean) : [] },
+        scene: { ...ED.scene, bot: ED.mode === "imgs" ? "imgs" : "video", imgs: ED.mode === "imgs" ? ED.scene.imgs.filter(Boolean) : [] },
         cap_size: Math.abs((ED.capSize || 1) - 1) > 0.01 ? +(+ED.capSize).toFixed(2) : null, music_vol: +(+ED.musicVol).toFixed(2),
         blurs: (ED.blurs || []).map(b => ({ x: +b.x.toFixed(4), y: +b.y.toFixed(4), w: +b.w.toFixed(4), h: +b.h.toFixed(4), t0: b.t0 ?? 0, t1: (b.t1 ?? 9999) >= clipLen() - 0.05 ? 9999 : b.t1, kind: b.kind || "blur" })),
         cap_start: +ED.ca.toFixed(2), cap_end: ED.cb >= 9000 ? 9999 : +ED.cb.toFixed(2),

@@ -281,8 +281,16 @@ def _render_vertical(clip_id):
             zooms = smart.zoom_moments(words, smart.group_words(words), ts, te, c.get("peak_rel"))
         cap_win = (c.get("cap_start"), c.get("cap_end")) if c.get("cap_start") is not None or c.get("cap_end") is not None else None
         wm_pos = (c["wm_x"], c["wm_y"]) if c.get("wm_x") is not None and c.get("wm_y") is not None else None
+        # podcast (vídeo com várias pessoas): tela cheia em pé seguindo quem aparece, como os cortes editados à mão
+        sc = json.loads(c["scene"]) if c.get("scene") else {}
+        lay = c.get("layout") or "auto"
+        track = c.get("theme") == "podcast" and sc.get("track", True) and lay in ("auto", "full")
+        if track:
+            lay = "full"
+            if c.get("cap_y") is None:
+                c["cap_y"] = 0.1             # título em cima, como nos cortes de podcast
         used = render.make_vertical(h, tmp, thumb, cam=c["cam"], caption=caption,
-                                    cap_secs=settings.get("ov_secs"), layout=c.get("layout") or "auto", watermark=wm,
+                                    cap_secs=settings.get("ov_secs"), layout=lay, watermark=wm, track=track,
                                     trim=trim, cap_win=cap_win, cap_y=c.get("cap_y"), wm_pos=wm_pos, wm_scale=c.get("wm_size") or 1.0,
                                     audio_mode=settings.get("audio_mode"),
                                     subs=words if subs_on else None, sub_y=c.get("sub_y"), zooms=zooms,
