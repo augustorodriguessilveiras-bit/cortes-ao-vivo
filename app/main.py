@@ -76,7 +76,7 @@ async def lifespan(app):
             plog.info("🧠 %d cortes que você já tinha aprovado/postado passaram a contar pro aprendizado.", n)
     except Exception:
         plog.debug("backfill do aprendizado falhou", exc_info=True)
-    for ch in db.query("SELECT * FROM channels"):
+    for ch in db.query("SELECT * FROM channels WHERE COALESCE(paused,0)=0"):   # os pausados ficam parados
         start_worker(ch)
     threading.Thread(target=_auto_cleanup_loop, daemon=True).start()   # não deixa o disco encher
     vod.live_count = lambda: sum(1 for w in workers.values() if w.status == "gravando")
@@ -135,7 +135,8 @@ def state():
     chans = []
     for ch in db.query("SELECT * FROM channels ORDER BY added_at"):
         w = workers.get(ch["id"])
-        chans.append({**ch, **(w.info() if w else {}), "clips": counts.get(ch["id"], 0)})
+        chans.append({**ch, **(w.info() if w else ({"status": "pausado"} if ch.get("paused") else {})),
+                      "clips": counts.get(ch["id"], 0)})
     vods = db.query("SELECT v.*, (SELECT COUNT(*) FROM clips c WHERE c.vod_id=v.id) AS clips FROM vods v ORDER BY added_at DESC LIMIT 30")
     disk = shutil.disk_usage(C.DATA_DIR)
     enc = render._enc[0] if render._enc else "verificando…"
@@ -321,6 +322,30 @@ def add_link(body: LinkIn):
     start_worker(db.query("SELECT * FROM channels WHERE id=?", (cid,))[0])
     plog.info("➕ Canal %s (%s) adicionado. Verificando se está ao vivo…", name, platform)
     return {"kind": "live", "id": cid}
+
+
+class PauseIn(BaseModel):
+    on: bool
+
+
+@app.post("/api/channels/{cid}/pause")
+def pause_channel(cid: int, body: PauseIn):
+    """Parar de gravar/cortar esse canal (ele continua na lista) ou voltar a gravar."""
+    rows = db.query("SELECT * FROM channels WHERE id=?", (cid,))
+    if not rows:
+        raise HTTPException(404, "Canal não encontrado")
+    if body.on:
+        w = workers.pop(cid, None)
+        if w:
+            w.stop()          # se estava gravando, os cortes já achados ainda são montados
+        db.update("channels", cid, {"paused": 1})
+        plog.info("⏸ %s: pausado. Não grava nem corta até você reativar.", rows[0]["name"])
+    else:
+        db.update("channels", cid, {"paused": 0})
+        if cid not in workers:
+            start_worker(db.query("SELECT * FROM channels WHERE id=?", (cid,))[0])
+        plog.info("▶ %s: reativado. Volta a gravar quando estiver ao vivo.", rows[0]["name"])
+    return {"ok": True}
 
 
 @app.delete("/api/channels/{cid}")

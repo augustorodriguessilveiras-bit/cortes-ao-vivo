@@ -825,7 +825,7 @@ $("#upBtn").addEventListener("click", () => {
   xhr.send(f);
 });
 
-const statusTxt = { gravando: "Ao vivo · gravando", offline: "Offline (esperando entrar ao vivo)", verificando: "Verificando…", iniciando: "Iniciando…", erro: "Erro" };
+const statusTxt = { pausado: "⏸ Pausado (não grava nem corta até você reativar)", gravando: "Ao vivo · gravando", offline: "Offline (esperando entrar ao vivo)", verificando: "Verificando…", iniciando: "Iniciando…", erro: "Erro" };
 const elapsed = t => { const s = Math.floor(Date.now() / 1000 - t), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h${String(m).padStart(2, "0")}` : `${m} min`; };
 function spark(h, min){
   if (!h || h.length < 2) return "";
@@ -857,6 +857,8 @@ function renderLives(){
       <div class="actions">
         ${live ? `<button class="small primary" data-act="clip" data-id="${c.id}">✂ Cortar agora</button><button class="small" data-act="cam" data-id="${c.id}">📷 ${c.cam ? "Câmera ✓" : "Marcar câmera"}</button>` : ""}
         <a class="btn small" href="${esc(c.url)}" target="_blank" rel="noopener">Abrir live ↗</a>
+        ${c.status === "pausado" ? `<button class="small primary" data-act="resume" data-id="${c.id}">▶ Reativar</button>`
+          : `<button class="small" data-act="pause" data-id="${c.id}">⏸ Parar de gravar</button>`}
         <button class="small danger" data-act="remove" data-id="${c.id}">Remover</button>
       </div></div>`;
   }).join("");
@@ -1639,6 +1641,12 @@ $("#lives").addEventListener("click", async e => {
   try {
     if (b.dataset.act === "clip"){ await post(`/api/channels/${id}/clip`); toast("Cortando os últimos 45 segundos… aparece em 1 a 2 minutos."); }
     if (b.dataset.act === "cam") openCam({ kind: "live", id, name: ch.name, cam: ch.cam });
+    if (b.dataset.act === "pause" || b.dataset.act === "resume"){
+      const on = b.dataset.act === "pause";
+      if (on && ch.status === "gravando" && !confirm(`${ch.name} está ao vivo agora. Parar de gravar e cortar?\n\n(Os cortes já achados ainda ficam prontos.)`)) return;
+      await post(`/api/channels/${id}/pause`, { on });
+      toast(on ? `⏸ ${ch.name} pausado. Clique em ▶ Reativar quando quiser.` : `▶ ${ch.name} reativado.`); loadState();
+    }
     if (b.dataset.act === "remove"){
       if (b.dataset.sure !== "1"){ b.dataset.sure = "1"; b.textContent = "Remover mesmo?"; return; }
       await api(`/api/channels/${id}`, { method: "DELETE" }); loadState();

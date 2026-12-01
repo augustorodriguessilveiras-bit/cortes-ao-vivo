@@ -48,7 +48,7 @@ with _lock:
     )
     # colunas novas (bancos de versões antigas ganham elas sozinhos)
     NEW = {
-        "channels": {"cam": "TEXT"},
+        "channels": {"cam": "TEXT", "paused": "INTEGER"},   # paused = você parou de gravar esse canal
         "vods": {"range_start": "REAL", "range_end": "REAL",      # trecho escolhido (de/até) dentro do VOD
                  "theme": "TEXT"},                                # tema escolhido por você (vazio = automático)
         "clips": {"platform": "TEXT", "url": "TEXT", "cam": "TEXT", "cat": "TEXT", "subject": "TEXT",
