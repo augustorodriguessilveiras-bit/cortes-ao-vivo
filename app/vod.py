@@ -491,13 +491,17 @@ def _process(vod_id):
         h, vpath, thumb = clip_paths(f"vod{vod_id}", f"{name}_vod{vod_id}_{'assunto' if kind == 'assunto' else 'parte'}{i:02d}")
         if db.query("SELECT id FROM clips WHERE vod_id=? AND file_h=?", (vod_id, rel(h))):
             continue
+        # baixa com a sobra antes e depois (pra puxar mais no editor, igual aos outros cortes)
+        pad = float(cfg.get("pad") or 30)
+        a0 = max(0.0, a - pad)
+        cs, ce = a - a0, a - a0 + (b - a)
         args = []
         for x, u in inputs:
-            args += [*x, "-ss", f"{a:.2f}", "-i", u]
+            args += [*x, "-ss", f"{a0:.2f}", "-i", u]
         maps = ["-map", "0:v:0", "-map", f"{1 if len(inputs) > 1 else 0}:a:0?"]
-        render.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *args, "-t", f"{b - a:.2f}", *maps,
+        render.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *args, "-t", f"{ce + pad:.2f}", *maps,
                     *render.venc("master"), *render.AENC, "-movflags", "+faststart", str(h)], timeout=1800)
-        lines, speech, words = listen(h, 0, b - a)
+        lines, speech, words = listen(h, cs, ce)
         prev = [r["title"] for r in db.query("SELECT title FROM clips WHERE channel_name=? ORDER BY created_at DESC LIMIT 40", (name,))]
         m = meta.make_meta(name, v["platform"], channel_url, [], speech=speech or [], theme=theme, avoid=prev,
                            peak_rel=(b - a) / 2)
@@ -510,7 +514,7 @@ def _process(vod_id):
             "channel_id": 0, "channel_name": name, "peak_time": time.time(), "created_at": time.time(), "score": sc,
             "reasons": why, "file_h": rel(h),
             "platform": v["platform"], "url": channel_url, "cam": cam, "rendering": 1, "source": "vod", "vod_id": vod_id,
-            "part_n": i if kind != "assunto" else None, **m, **extra_fields(h, 0, b - a, None, lines, words, theme, natural=False)})
+            "part_n": i if kind != "assunto" else None, **m, **extra_fields(h, cs, ce, None, lines, words, theme, natural=False)})
         after_insert(clip_id)
         log.info("✂ %s %d de %d de %s pronto", "corte" if kind == "assunto" else "parte", i, len(parts), name)
     _set(vod_id, status=(f"pronto: {len(parts)} cortes (um por assunto)" if kind == "assunto" else
