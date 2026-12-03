@@ -471,6 +471,7 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
     <label>Cores do título <select id="cap_style"></select></label>
     <label>Letra do título <select id="cap_font"></select></label>
     <label>Marca d'água <select id="wm_style"></select></label>
+    <label>Tipo da marca d'água <select id="wm_kind"><option value="texto">🔤 Texto (com os estilos)</option><option value="imagem">🖼 Imagem (faixa / Lower do campeonato)</option></select></label>
     <label class="wide">Hashtags padrão <input type="text" id="tags"></label>
   </div>
   <p class="muted">Muito corte ruim? Aumente a nota mínima. Poucos cortes? Diminua.</p>
@@ -613,6 +614,7 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
 
         <div id="edWmBox">
           <h3>💧 Marca d'água</h3>
+          <div class="edrow" id="wmKindRow">Tipo: <button class="small" data-wmk="texto">🔤 Texto (estilos)</button><button class="small" data-wmk="imagem">🖼 Imagem (faixa)</button><button class="small" data-wmk="auto">Padrão dos Ajustes</button></div>
           <div class="stysel"><select id="edWmStyle" aria-label="Estilo da marca d'água"></select></div>
           <div class="edrow"><label>🔡 Tamanho <input type="range" id="edWmSize" min="0.4" max="1.5" step="0.05"></label><output id="edWmSizeO"></output><button class="small" id="edWmSizeR">Normal</button></div>
           <div class="edrow">Lugar: <button class="small" data-wmy="0.06">Em cima</button><button class="small" data-wmy="0.5">Meio</button><button class="small" data-wmy="0.8">Padrão (embaixo)</button><button class="small" data-wmy="0.93">Bem embaixo</button></div>
@@ -976,8 +978,8 @@ function bindSettings(){
   $("#cap_style").innerHTML = styleOpts("cap", "Variar sozinho (cada corte de um jeito)");
   $("#cap_font").innerHTML = styleOpts("font", "Variar sozinho (cada corte de um jeito)");
   $("#wm_style").innerHTML = styleOpts("wm", "Variar sozinho (cada corte de um jeito)");
-  const fmt = { cap_style: v => v, cap_font: v => v, wm_style: v => v, dur_futebol: v => `${Math.floor(v / 60)}min${v % 60 ? (" " + (v % 60) + "s") : ""} (o lance inteiro + a reação)`, auto_clean_days: v => +v === 0 ? "nunca" : `${v} dia${+v > 1 ? "s" : ""}`, max_gb: v => +v === 0 ? "sem limite" : `${v} GB`, gap: v => `${v}s`, live_speech: v => v, fut_parts: v => v, fut_part_len: v => `${Math.floor(v / 60)}min${v % 60 ? (" " + (v % 60) + "s") : ""}`, vod_listen_all: v => v, vod_parallel: v => (+v === 1 ? "1 (um de cada vez)" : +v === 3 ? "3 (só se o PC for forte)" : `${v}`) + (+v > 1 ? " · com live gravando: 1" : ""), pad: v => +v === 0 ? "nenhuma" : `${v}s antes e ${v}s depois`, style: v => v, min_score: v => (+v).toFixed(1), discard_below: v => +v === 0 ? "nunca" : (+v).toFixed(1), dur: v => `${v}s (${Math.round(v * 2 / 3)}s antes do momento, ${v - Math.round(v * 2 / 3)}s depois)`, vod_max: v => v, ov_secs: v => +v > 40 ? "o vídeo todo" : v + "s" };
-  for (const id of ["min_score", "discard_below", "dur", "vod_max", "ov_secs", "ov_on", "tags", "audio_mode", "posted_cleanup", "pad", "style", "vod_parallel", "gap", "live_speech", "vod_listen_all", "auto_clean_days", "max_gb", "dur_futebol", "fut_parts", "fut_part_len", "cap_style", "cap_font", "wm_style"]){
+  const fmt = { cap_style: v => v, cap_font: v => v, wm_style: v => v, wm_kind: v => v, dur_futebol: v => `${Math.floor(v / 60)}min${v % 60 ? (" " + (v % 60) + "s") : ""} (o lance inteiro + a reação)`, auto_clean_days: v => +v === 0 ? "nunca" : `${v} dia${+v > 1 ? "s" : ""}`, max_gb: v => +v === 0 ? "sem limite" : `${v} GB`, gap: v => `${v}s`, live_speech: v => v, fut_parts: v => v, fut_part_len: v => `${Math.floor(v / 60)}min${v % 60 ? (" " + (v % 60) + "s") : ""}`, vod_listen_all: v => v, vod_parallel: v => (+v === 1 ? "1 (um de cada vez)" : +v === 3 ? "3 (só se o PC for forte)" : `${v}`) + (+v > 1 ? " · com live gravando: 1" : ""), pad: v => +v === 0 ? "nenhuma" : `${v}s antes e ${v}s depois`, style: v => v, min_score: v => (+v).toFixed(1), discard_below: v => +v === 0 ? "nunca" : (+v).toFixed(1), dur: v => `${v}s (${Math.round(v * 2 / 3)}s antes do momento, ${v - Math.round(v * 2 / 3)}s depois)`, vod_max: v => v, ov_secs: v => +v > 40 ? "o vídeo todo" : v + "s" };
+  for (const id of ["min_score", "discard_below", "dur", "vod_max", "ov_secs", "ov_on", "tags", "audio_mode", "posted_cleanup", "pad", "style", "vod_parallel", "gap", "live_speech", "vod_listen_all", "auto_clean_days", "max_gb", "dur_futebol", "fut_parts", "fut_part_len", "cap_style", "cap_font", "wm_style", "wm_kind"]){
     const el = $("#" + id), out = el.parentElement.querySelector("output"), val = ST.settings[id];
     if (el.type === "checkbox") el.checked = !!val; else el.value = val;
     if (out) out.textContent = fmt[id](val);
@@ -1270,7 +1272,7 @@ function openEditor(c){
     wm: (c.rules && (c.rules.watermark || c.rules.lower_url))
       ? { x: c.wm_x ?? 0.5, y: c.wm_y ?? 0.8, auto: !!c.rules.lower_url && c.wm_x == null } : null });
   // com o Lower enviado, ele vale no lugar da marca d'água em texto
-  if (ED.wm) Object.assign(ED.wm, c.rules.lower_url ? { lowerOf: c.rules } : { text: c.rules.watermark });
+  ED.wmKind = c.wm_kind || null; setWmKind(ED.wmKind, true);
   $("#edWmBox").hidden = !ED.wm;
   $("#edOn").checked = ED.on; $("#edText").value = ED.text;
   $("#edSubs").checked = ED.subs; $("#edZoom").checked = ED.zoom; edSubInfo();
@@ -1430,6 +1432,18 @@ document.querySelectorAll(".scImgFile").forEach(el => el.onchange = async () => 
     toast("Imagem colocada! Arraste na prévia pra ajustar e aperte Salvar.");
   } catch (err) { toast(err.message); }
 });
+function setWmKind(k, first){
+  const c = ED.c || {}, r = c.rules || {}; ED.wmKind = k;
+  if (!ED.wm) return;
+  const eff = k || ST.settings.wm_kind || "texto", img = eff === "imagem" && r.lower_url, txt = !img && r.watermark;
+  delete ED.wm.lowerOf; delete ED.wm.text;
+  if (img) Object.assign(ED.wm, { lowerOf: r }); else if (txt) Object.assign(ED.wm, { text: r.watermark }); else if (r.lower_url) Object.assign(ED.wm, { lowerOf: r });
+  if (!first){ ED.wm.auto = !!ED.wm.lowerOf; if (!ED.wm.lowerOf){ ED.wm.x = 0.5; ED.wm.y = 0.8; } }
+  $("#wmKindRow").hidden = !(r.lower_url && r.watermark);
+  document.querySelectorAll("[data-wmk]").forEach(b => b.classList.toggle("primary", (b.dataset.wmk === "auto" ? null : b.dataset.wmk) === k));
+  $("#edWmStyle").disabled = !!ED.wm.lowerOf;
+}
+document.querySelectorAll("[data-wmk]").forEach(b => b.onclick = () => setWmKind(b.dataset.wmk === "auto" ? null : b.dataset.wmk));
 function syncWmSize(){ $("#edWmSize").value = ED.wmSize; $("#edWmSizeO").textContent = Math.round(ED.wmSize * 100) + "%"; }
 $("#edWmSize").oninput = e => { ED.wmSize = +e.target.value; syncWmSize(); };
 $("#edWmSizeR").onclick = () => { ED.wmSize = 1; syncWmSize(); };
@@ -1842,6 +1856,7 @@ async function saveEditor(reset){
           : { trim_start: +ED.ts.toFixed(2), trim_end: +ED.te.toFixed(2) }),
         subs_on: ED.subs ? true : null, zoom_on: ED.zoom === ED.dynDef ? null : ED.zoom, sub_y: ED.subY,
         cap_style: $("#edCapStyle").value, cap_font: $("#edCapFont").value, wm_style: $("#edWmStyle").value,
+        wm_kind: ED.wmKind || "auto",
         wm_size: Math.abs((ED.wmSize || 1) - 1) > 0.01 ? +(+ED.wmSize).toFixed(2) : null,
         game_x: ED.game.x != null ? +ED.game.x.toFixed(4) : null, game_y: ED.game.y != null ? +ED.game.y.toFixed(4) : null,
         game_zoom: ED.game.zoom && ED.game.zoom > 1.001 ? +(+ED.game.zoom).toFixed(3) : null, game_fit: ED.game.fit ? true : null,

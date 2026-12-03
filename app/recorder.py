@@ -250,6 +250,9 @@ def _render_vertical(clip_id):
     tmp = v.with_name(v.stem + ".novo.mp4")
     try:
         wm = rules.mark_for(c["channel_name"])   # marca d'água (texto) ou Lower (arquivo) do campeonato
+        rule_ = rules.for_channel(c["channel_name"]) or {}
+        if (c.get("wm_kind") or settings.get("wm_kind")) == "texto" and rule_.get("watermark"):
+            wm = rule_["watermark"]             # você escolheu a marca d'água em texto (com os estilos)
         rule = rules.for_channel(c["channel_name"])
         if rule and rule.get("lower") and not wm:
             log.warning("⚠ %s: falta enviar o Lower do campeonato. O corte saiu sem ele; envie no painel e refaça.", c["channel_name"])

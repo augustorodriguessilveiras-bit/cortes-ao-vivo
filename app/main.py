@@ -881,6 +881,7 @@ class EditIn(BaseModel):
     cap_font: str | None = None
     wm_style: str | None = None
     wm_size: float | None = None      # tamanho da marca d'água / Lower (1 = normal)
+    wm_kind: str | None = None        # "texto" ou "imagem" (vazio = o padrão dos Ajustes)
 
 
 @app.post("/api/clips/{clip_id}/edit")
@@ -892,7 +893,7 @@ def edit_clip_video(clip_id: int, body: EditIn):
         data.pop("overlay")
     if data["overlay_on"] is None:
         data.pop("overlay_on")
-    for k in ("cap_style", "cap_font", "wm_style"):
+    for k in ("cap_style", "cap_font", "wm_style", "wm_kind"):
         if data.get(k) == "auto":
             data[k] = None
     data["blurs"] = json.dumps(data["blurs"][:20]) if data.get("blurs") else None
