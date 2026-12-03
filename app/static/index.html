@@ -1190,7 +1190,8 @@ function ruleBox(c){
     ${r.lower ? (r.lower_missing
       ? `<span class="${r.watermark ? "" : "bad"}">${r.watermark ? "💡 Pode usar o Lower (GIF) do campeonato no lugar do texto:" : "⚠ Falta o Lower do campeonato. Ele vai em todo corte do canal."}</span>
          <span class="actions"><button class="small primary" data-c="lowlink" data-id="${id}">🔗 Colar link do Drive</button><button class="small" data-c="lowfile" data-id="${id}">📁 Enviar arquivo</button></span>`
-      : `<span>✓ Lower do campeonato no corte <button class="small" data-c="lowfile" data-id="${id}">Trocar</button></span>`) : ""}
+      : `<span>✓ Marca d'água em imagem no corte <button class="small" data-c="lowfile" data-id="${id}">Trocar</button>
+         <button class="small primary" data-c="lowall" data-id="${id}">🔁 Colocar em todos os cortes</button></span>`) : ""}
     ${r.title_tag ? `<span class="${hasTag ? "" : "bad"}">${hasTag ? "✓" : "⚠ Falta"} ${esc(r.title_tag)} no título</span>` : ""}
     ${r.mention ? `<span>👉 Ao postar, marque <b>${esc(r.mention)}</b> <button class="small" data-c="cpm" data-id="${id}">Copiar @</button></span>` : ""}
     ${(r.notes || []).map(n => `<span class="note">• ${esc(n)}</span>`).join("")}
@@ -1948,6 +1949,10 @@ $("#clips").addEventListener("click", async e => {
     if (a === "salvar") return saveToPhone(c, b);
     if (a === "cpt") return copy(c.title, "Título copiado");
     if (a === "cpm") return copy(c.rules?.mention || "", "@ copiado. Marque na postagem.");
+    if (a === "lowall"){
+      if (!confirm(`Colocar a marca d'água atual em TODOS os cortes de ${c.rules.label.replace("Campeonato ", "")} que ainda não foram postados?\n\nEles são refeitos um de cada vez (pode levar um tempo). As suas edições continuam.`)) return;
+      const r = await post(`/api/rules/${c.rules.key}/aplicar`); toast(`🔁 Refazendo ${r.n} corte(s) com a marca nova…`); loadClips(true); return;
+    }
     if (a === "lowfile"){
       const inp = Object.assign(document.createElement("input"), { type: "file", accept: "image/*,video/*,.png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm" });
       inp.onchange = () => inp.files[0] && uploadLower(c.rules.key, inp.files[0]); inp.click(); return;

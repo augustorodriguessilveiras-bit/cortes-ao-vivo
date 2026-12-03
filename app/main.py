@@ -910,10 +910,11 @@ def edit_clip_video(clip_id: int, body: EditIn):
 
 # ------------------------------------------------------------ Lower dos campeonatos
 def _rerender_channel(key):
-    """Refaz os cortes do canal (pra entrar o Lower novo)."""
+    """Refaz os cortes do canal que ainda não foram postados (pra entrar o Lower / a marca nova)."""
     n = 0
-    for c in db.query("SELECT id, channel_name FROM clips WHERE rendering=0"):
-        if rules.key_for(c["channel_name"]) == key:
+    for c in db.query("SELECT id, channel_name, file_h FROM clips WHERE rendering=0 AND status<>'postado' "
+                      "AND COALESCE(files_deleted,0)=0"):
+        if rules.key_for(c["channel_name"]) == key and c.get("file_h") and (C.CLIPS_DIR / c["file_h"]).exists():
             db.update("clips", c["id"], {"rendering": 1})
             queue_render(c["id"])
             n += 1
@@ -947,6 +948,16 @@ def lower_preview(key: str):
     if not out.exists() or out.stat().st_mtime < f.stat().st_mtime:
         render.lower_preview_png(f, out)
     return FileResponse(out, headers={"Cache-Control": "max-age=3600"})
+
+
+@app.post("/api/rules/{key}/aplicar")
+def lower_apply_all(key: str):
+    """Coloca a marca d'água / Lower atual em todos os cortes do canal que ainda não foram postados."""
+    if key not in rules.RULES:
+        raise HTTPException(404, "Campeonato não encontrado")
+    n = _rerender_channel(key)
+    plog.info("🔁 %s: colocando a marca d'água nova em %d corte(s)…", rules.RULES[key]["label"], n)
+    return {"ok": True, "n": n}
 
 
 @app.post("/api/rules/{key}/lower")
