@@ -463,6 +463,9 @@ def _gif_frames(path, n=10):
 _lower_cache = {}
 
 
+LOWER_W = 0.6     # tamanho padrão do Lower / marca d'água em imagem (60% da largura); dá pra mudar no editor
+
+
 def lower_info(path):
     """
     Analisa o Lower: cor de fundo pra tirar (ex: azul/verde de chroma key), a área que tem o desenho de verdade
@@ -1228,7 +1231,7 @@ def make_vertical(h_path, out, thumb, cam=None, caption="", cap_secs=10, layout=
         info = lower_info(watermark)
         full_design = lh / lw > 1.2      # feito pra tela inteira em pé: mantém o tamanho do desenho original
         wm_scale = max(0.3, min(1.6, float(wm_scale or 1.0)))
-        tw = min(W, (W * info["wfrac"] if full_design else W * 0.86) * wm_scale)
+        tw = min(W, (W * info["wfrac"] if full_design else W * LOWER_W) * wm_scale)
         th = tw * info["box"][3] / max(1, info["box"][2])
         if wm_pos:
             wx, wy = wm_pos

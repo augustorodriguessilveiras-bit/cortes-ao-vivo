@@ -784,7 +784,7 @@ function drawVertical(ctx, img, vw, vh, cam, W, H, caption, layout, opts = {}){
   let wmRect = null;
   if (opts.wm && opts.wm.img){        // Lower do campeonato, já sem fundo (mesmo tamanho do vídeo final)
     const im = opts.wm.img, iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
-    const w = Math.min(W, W * (opts.wm.wf ?? 0.86) * (opts.wmSize || 1)), h = w * ih / iw;
+    const w = Math.min(W, W * (opts.wm.wf ?? 0.6) * (opts.wmSize || 1)), h = w * ih / iw;
     if (opts.wm.auto){       // padrão: logo acima do título (ou no pé da câmera, sem título)
       const top = capRect ? capRect.y : yDef, cy = Math.max(h / 2, top - 8 * W / 1080 - h / 2);
       opts.wm.x = 0.5; opts.wm.y = cy / H; if (opts.wm.set) opts.wm.set({ x: 0.5, y: cy / H });
@@ -1206,7 +1206,7 @@ function lowerImg(r){
 function markOpts(c, x, y){
   if (!c.rules) return null;
   const im = lowerImg(c.rules);
-  if (c.rules.lower_url) return im ? { img: im, x: x ?? 0.5, y: y ?? 0.8, wf: c.rules.lower_wf ?? 0.86, auto: x == null } : null;
+  if (c.rules.lower_url) return im ? { img: im, x: x ?? 0.5, y: y ?? 0.8, wf: c.rules.lower_wf ?? 0.6, auto: x == null } : null;
   if (c.rules.watermark) return { text: c.rules.watermark, x: x ?? 0.5, y: y ?? 0.8 };
   return null;
 }

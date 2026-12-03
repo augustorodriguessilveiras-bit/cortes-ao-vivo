@@ -309,7 +309,7 @@ def public(name):
             from . import render
             info = render.lower_info(lf)
             full = info["size"][1] / info["size"][0] > 1.2
-            out.update(lower_wf=info["wfrac"] if full else 0.86, lower_x=info["cx"] if full else 0.5,
+            out.update(lower_wf=info["wfrac"] if full else render.LOWER_W, lower_x=info["cx"] if full else 0.5,
                        lower_y=info["cy"] if full else 0.8)
         except Exception:
             pass
