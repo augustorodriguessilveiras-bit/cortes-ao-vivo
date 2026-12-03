@@ -530,6 +530,44 @@ def lower_info(path):
     return info
 
 
+def cutout_png(src, dst, thr=38):
+    """
+    Imagem parada com fundo de uma cor só (ex: preto): tira SÓ o fundo de fora do desenho (o que encosta nas bordas),
+    mantendo o preto de dentro (ex: o fundo da faixa). O brilho em volta vira meio transparente. Salva PNG recortado.
+    """
+    import numpy as np
+    im = Image.open(src).convert("RGBA")
+    a = np.asarray(im).astype(np.int16)
+    h, w = a.shape[:2]
+    k = max(4, min(w, h) // 40)
+    corners = np.concatenate([a[:k, :k, :3].reshape(-1, 3), a[:k, -k:, :3].reshape(-1, 3),
+                              a[-k:, :k, :3].reshape(-1, 3), a[-k:, -k:, :3].reshape(-1, 3)])
+    bg = np.median(corners, axis=0)
+    if np.abs(corners - bg).max(axis=1).mean() >= 25 or (a[..., 3] < 250).mean() > 0.2:
+        return False                                  # já tem transparência ou não tem um fundo de uma cor só
+    dist = np.abs(a[..., :3] - bg).max(axis=2)
+    wall = dist >= 90                                 # o desenho de verdade (sem o brilho fraco em volta)
+    # dentro do desenho = entre a primeira e a última parte do desenho, na linha E na coluna (o preto de dentro fica)
+    rows = np.zeros((h, w), bool)
+    for y in np.nonzero(wall.any(axis=1))[0]:
+        xs = np.nonzero(wall[y])[0]
+        rows[y, xs.min():xs.max() + 1] = True
+    cols = np.zeros((h, w), bool)
+    for x in np.nonzero(wall.any(axis=0))[0]:
+        ys = np.nonzero(wall[:, x])[0]
+        cols[ys.min():ys.max() + 1, x] = True
+    inside = (rows & cols) | wall
+    out = a.copy()
+    glow = np.clip(dist * 255 // thr, 0, 255)          # brilho fraco em volta: meio transparente
+    out[..., 3] = np.where(inside, 255, glow)
+    keep = np.nonzero(out[..., 3] > 25)
+    if not len(keep[0]):
+        return False
+    y0, y1, x0, x1 = keep[0].min(), keep[0].max() + 1, keep[1].min(), keep[1].max() + 1
+    Image.fromarray(out[y0:y1, x0:x1].astype("uint8"), "RGBA").save(dst)
+    return True
+
+
 def lower_filter(info, target_w):
     """Filtro: recorta só o desenho, tira o fundo (se tiver) e deixa na largura certa."""
     x, y, bw, bh = info["box"]

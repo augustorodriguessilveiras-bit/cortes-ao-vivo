@@ -952,7 +952,7 @@ def lower_preview(key: str):
 @app.post("/api/rules/{key}/lower")
 async def upload_lower(key: str, request: Request):
     """Recebe o arquivo do Lower (imagem PNG/JPG ou vídeo MP4/MOV/WEBM) enviado pelo painel."""
-    if key not in rules.RULES or not rules.RULES[key].get("lower"):
+    if key not in rules.RULES:
         raise HTTPException(400, "Esse canal não usa Lower")
     name = urllib.parse.unquote(request.headers.get("x-filename", "lower.png"))
     ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
@@ -962,6 +962,17 @@ async def upload_lower(key: str, request: Request):
     out = rules.LOWERS_DIR / f"{key}.new{ext}"
     out.write_bytes(data)
     final = rules.LOWERS_DIR / f"{key}{ext}"
+    if ext in (".png", ".jpg", ".jpeg", ".webp"):
+        # imagem parada com fundo preto/de uma cor: tira só o fundo de fora (o preto de dentro da faixa fica)
+        try:
+            png = rules.LOWERS_DIR / f"{key}.png"
+            tmp = rules.LOWERS_DIR / f"{key}.cut.png"
+            if render.cutout_png(out, tmp):
+                procs.safe_unlink(out)
+                tmp.replace(png)
+                return _save_lower(key, png, name)
+        except Exception:
+            plog.debug("não deu pra recortar o fundo do Lower", exc_info=True)
     out.replace(final)
     return _save_lower(key, final, name)
 
