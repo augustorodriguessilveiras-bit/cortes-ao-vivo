@@ -681,10 +681,10 @@ function drawCaption(ctx, text, W, yCenter, alpha = 1, H = Infinity, sty = null,
   text = cleanTxt(text).toUpperCase();
   if (!text) return null;
   const cs = capStyle(sty), fam = FONT_CSS[cs.font] || FONT_CSS.classica, big = cs.font === "anton" || cs.font === "bebas";
-  const font = n => `${cs.font === "classica" ? "900 " : ""}${n}px ${fam}`, maxW = W * (cs.torn ? 0.72 : 0.92);
+  const font = n => `${cs.font === "classica" ? "900 " : ""}${n}px ${fam}`, maxW = W * (cs.torn ? 0.86 : 0.92);
   scale = Math.max(0.5, Math.min(2, +scale || 1));
   const paras = text.split("\n").filter(Boolean), maxL = Math.max(3, paras.length) + (scale > 1.15 ? 1 : 0);
-  let size = Math.round(W * (big ? 0.066 : 0.056) * scale * (cs.torn ? 1.45 : 1)), lines = [];
+  let size = Math.round(W * (big ? 0.066 : 0.056) * scale * (cs.torn ? 1.32 : 1)), lines = [];
   const wrap = () => { ctx.font = font(size); lines = [];
     for (const para of paras){ let cur = "";
       for (const w of para.split(" ")){ const t = cur ? cur + " " + w : w; if (ctx.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } }
@@ -693,16 +693,24 @@ function drawCaption(ctx, text, W, yCenter, alpha = 1, H = Infinity, sty = null,
   const lh = size * 1.18, pad = size * 0.55, bh = lh * lines.length + pad * 2;
   const top = Math.max(0, Math.min(H - bh, yCenter - bh / 2));
   ctx.save(); ctx.globalAlpha = alpha;
-  if (cs.torn){   // papel rasgado: estreito, serrilhado, com sombra e um pouco torto
-    ctx.translate(W / 2, top + bh / 2); ctx.rotate(-2 * Math.PI / 180); ctx.translate(-W / 2, -(top + bh / 2));
+  if (cs.torn){   // papel rasgado: quase a largura toda, borda branca de papel, vermelho com variação, quase reto
+    ctx.translate(W / 2, top + bh / 2); ctx.rotate(-0.8 * Math.PI / 180); ctx.translate(-W / 2, -(top + bh / 2));
     let sd = [...lines.join("")].reduce((a, ch) => a + ch.charCodeAt(0), 0);
-    const rnd = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280), amp = Math.max(3, size / 7), st = W * 14 / 1080, pts = [];
-    for (let x = W * 0.08; x < W * 0.92; x += st) pts.push([x, top + (rnd() * 1.4 - 1) * amp]);
-    pts.push([W * 0.92, top - rnd() * amp]);
-    for (let x = W * 0.92; x > W * 0.08; x -= st) pts.push([x, top + bh + (rnd() * 1.4 - 0.4) * amp]);
-    pts.push([W * 0.08, top + bh + rnd() * amp]);
-    const path = off => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x + off, y + off) : ctx.moveTo(x + off, y + off)); ctx.closePath(); };
-    ctx.fillStyle = "rgba(0,0,0,.43)"; path(W * 0.006); ctx.fill(); ctx.fillStyle = cs.bg; path(0); ctx.fill();
+    const rnd = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280), amp = Math.max(2.5, size / 9), st = W * 7 / 1080;
+    const x0 = W * 0.035, x1 = W * 0.965, y0 = top, y1 = top + bh, ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28], k = W / 1080;
+    const wave = (v, i) => Math.sin(v / (90 * k) + ph[i]) * amp * 0.6 + Math.sin(v / (37 * k) + ph[i] * 2) * amp * 0.3;
+    const shape = (g, a) => { const P = [], j = () => (rnd() - 0.5) * amp * 0.6 * a;
+      for (let x = x0; x < x1; x += st) P.push([x, y0 - g + wave(x, 0) * a + j()]);
+      for (let y = y0; y < y1; y += st) P.push([x1 + g + wave(y, 1) * 0.5 * a + j(), y]);
+      for (let x = x1; x > x0; x -= st) P.push([x, y1 + g + wave(x, 2) * a + j()]);
+      for (let y = y1; y > y0; y -= st) P.push([x0 - g + wave(y, 3) * 0.5 * a + j(), y]);
+      ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); };
+    ctx.fillStyle = "#f0ece6"; shape(Math.max(1.5, size / 22), 0.7); ctx.fill();
+    const gr = ctx.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, cs.bg); gr.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = cs.bg; shape(0, 1); ctx.fill(); ctx.fillStyle = "rgba(0,0,0,.18)";
+    const g2 = ctx.createLinearGradient(0, y0, 0, y1); g2.addColorStop(0, "rgba(255,255,255,.07)"); g2.addColorStop(1, "rgba(0,0,0,.22)"); ctx.fillStyle = g2; ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,.27)"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = font(size);
+    lines.forEach((l, i) => ctx.fillText(l, W / 2 + 1.5 * k, top + pad + lh * (i + 0.5) + 2 * k));
   } else if (cs.bg){ ctx.fillStyle = cs.bg; ctx.fillRect(0, top, W, bh); }
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = font(size);
   lines.forEach((l, i) => {

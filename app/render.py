@@ -209,19 +209,27 @@ CAP_STYLES = {
     "vermelho": {"name": "Faixa vermelha, letra branca", "bg": (225, 29, 46), "fg": (255, 255, 255)},
     "contorno": {"name": "Sem faixa, letra branca com contorno", "bg": None, "fg": (255, 255, 255)},
     "contorno_amarelo": {"name": "Sem faixa, letra amarela com contorno", "bg": None, "fg": (255, 221, 51)},
-    "rasgado": {"name": "Papel rasgado vermelho (torto), letra branca", "bg": (214, 16, 22), "fg": (255, 255, 255), "torn": True},
-    "rasgado_preto": {"name": "Papel rasgado preto (torto), letra branca", "bg": (18, 18, 18), "fg": (255, 255, 255), "torn": True},
-    "rasgado_amarelo": {"name": "Papel rasgado amarelo (torto), letra preta", "bg": (255, 212, 0), "fg": (0, 0, 0), "torn": True},
+    "rasgado": {"name": "Papel rasgado vermelho, letra branca", "bg": (205, 8, 14), "fg": (255, 255, 255), "torn": True},
+    "rasgado_preto": {"name": "Papel rasgado preto, letra branca", "bg": (18, 18, 18), "fg": (255, 255, 255), "torn": True},
+    "rasgado_amarelo": {"name": "Papel rasgado amarelo, letra preta", "bg": (255, 212, 0), "fg": (0, 0, 0), "torn": True},
 }
 
 
-def torn_points(x0, y0, x1, y1, seed, step=14, amp=9):
-    """Contorno de papel rasgado (bordas de cima e de baixo serrilhadas). Mesmo desenho pro mesmo texto."""
+def torn_points(x0, y0, x1, y1, seed, step=7, amp=9, grow=0):
+    """Contorno de papel rasgado: ondas grandes + serrilhado fino nas 4 bordas. grow = quanto a borda sai pra fora."""
     import random as _r
+    import math
     rnd = _r.Random(seed)
-    top = [(x, y0 + rnd.uniform(-amp, amp * 0.4)) for x in range(int(x0), int(x1), step)] + [(x1, y0 + rnd.uniform(-amp, 0))]
-    bot = [(x, y1 + rnd.uniform(-amp * 0.4, amp)) for x in range(int(x1), int(x0), -step)] + [(x0, y1 + rnd.uniform(0, amp))]
-    return top + bot
+    ph = [rnd.uniform(0, 6.28) for _ in range(4)]
+    wave = lambda x, k: math.sin(x / 90 + ph[k]) * amp * 0.6 + math.sin(x / 37 + ph[k] * 2) * amp * 0.3
+    jag = lambda: rnd.uniform(-amp * 0.3, amp * 0.3)
+    pts = [(x, y0 - grow + wave(x, 0) + jag()) for x in range(int(x0), int(x1), step)]
+    pts += [(x1 + grow + wave(y, 1) * 0.5 + jag(), y) for y in range(int(y0), int(y1), step)]
+    pts += [(x, y1 + grow + wave(x, 2) + jag()) for x in range(int(x1), int(x0), -step)]
+    pts += [(x0 - grow + wave(y, 3) * 0.5 + jag(), y) for y in range(int(y1), int(y0), -step)]
+    return pts
+
+
 WM_STYLES = {
     "escuro": {"name": "Escura transparente, letra branca", "bg": (0, 0, 0, 165), "fg": (255, 255, 255), "font": "classica"},
     "verde": {"name": "Verde, letra preta (maiúscula)", "bg": (139, 255, 43, 255), "fg": (0, 0, 0), "font": "archivo", "upper": True},
@@ -270,9 +278,9 @@ def caption_png(text, out, style="branco", font_key="classica", scale=1.0):
     if not paras:
         return 0
     st = CAP_STYLES.get(style, CAP_STYLES["branco"])
-    max_w = W * (0.72 if st.get("torn") else 0.92)
+    max_w = W * (0.86 if st.get("torn") else 0.92)
     scale = max(0.5, min(2.0, float(scale or 1.0)))
-    size = int(W * (0.066 if font_key in ("anton", "bebas") else 0.056) * scale * (1.45 if st.get("torn") else 1))
+    size = int(W * (0.066 if font_key in ("anton", "bebas") else 0.056) * scale * (1.32 if st.get("torn") else 1))
     max_lines = max(3, len(paras)) + (1 if scale > 1.15 else 0)
     dummy = ImageDraw.Draw(Image.new("RGB", (10, 10)))
     while True:
@@ -296,17 +304,34 @@ def caption_png(text, out, style="branco", font_key="classica", scale=1.0):
     band_h = even(lh * len(lines) + pad * 2)
     bg = st["bg"]
     if st.get("torn"):
-        # papel rasgado: faixa mais estreita, bordas serrilhadas, sombra e um pouco torta
-        m = int(size * 0.9)
+        # papel rasgado: faixa quase da largura toda, borda branca de papel, vermelho com variação, quase reta
+        m = int(size * 0.7)
         img = Image.new("RGBA", (W, band_h + m * 2), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        x0, x1 = W * 0.08, W * 0.92
-        pts = torn_points(x0, m, x1, m + band_h, seed=sum(map(ord, "".join(lines))), amp=max(6, size // 7))
-        d.polygon([(x + 6, y + 8) for x, y in pts], fill=(0, 0, 0, 110))      # sombra
-        d.polygon(pts, fill=(*bg, 255))
+        x0, x1 = W * 0.035, W * 0.965
+        sd = sum(map(ord, "".join(lines)))
+        amp = max(5, size // 9)
+        d.polygon(torn_points(x0, m, x1, m + band_h, sd + 7, amp=amp * 0.7, grow=max(3, size // 22)), fill=(240, 236, 230, 255))  # fibras brancas
+        body = torn_points(x0, m, x1, m + band_h, sd, amp=amp)
+        mask = Image.new("L", img.size, 0)
+        ImageDraw.Draw(mask).polygon(body, fill=255)
+        import random as _r
+        rnd = _r.Random(sd)
+        grad = Image.new("RGBA", img.size)
+        gd = ImageDraw.Draw(grad)
+        c1, c2 = (min(255, bg[0] + 18), min(255, bg[1] + 10), min(255, bg[2] + 10)), (max(0, bg[0] - 45), max(0, bg[1] - 8), max(0, bg[2] - 8))
+        for y in range(img.height):                               # mais claro em cima, mais escuro embaixo
+            k = y / max(1, img.height - 1)
+            gd.line([(0, y), (W, y)], fill=tuple(int(c1[n] + (c2[n] - c1[n]) * k) for n in range(3)) + (255,))
+        for _ in range(int(W * band_h / 2500)):                    # textura de papel (manchinhas)
+            x, y, r = rnd.uniform(x0, x1), rnd.uniform(m, m + band_h), rnd.uniform(2, 9)
+            v = rnd.randint(-12, 6)
+            gd.ellipse([x - r, y - r, x + r, y + r], fill=(max(0, min(255, bg[0] + v)), max(0, bg[1] + v // 3), max(0, bg[2] + v // 3), 255))
+        img.paste(grad, (0, 0), mask)
         for i, l in enumerate(lines):
+            d.text((W / 2 + 3, m + pad + lh * (i + 0.5) + 4), l, font=font, fill=(0, 0, 0, 70), anchor="mm")
             d.text((W / 2, m + pad + lh * (i + 0.5)), l, font=font, fill=(*st["fg"], 255), anchor="mm")
-        img = img.rotate(2.0, resample=Image.BICUBIC, expand=False)
+        img = img.rotate(0.8, resample=Image.BICUBIC, expand=False)
         bb = img.getchannel("A").getbbox() or (0, 0, W, img.height)
         h2 = (bb[3] - bb[1]) // 2 * 2
         img = img.crop((0, bb[1], W, bb[1] + h2))
