@@ -209,10 +209,20 @@ CAP_STYLES = {
     "vermelho": {"name": "Faixa vermelha, letra branca", "bg": (225, 29, 46), "fg": (255, 255, 255)},
     "contorno": {"name": "Sem faixa, letra branca com contorno", "bg": None, "fg": (255, 255, 255)},
     "contorno_amarelo": {"name": "Sem faixa, letra amarela com contorno", "bg": None, "fg": (255, 221, 51)},
-    "rasgado": {"name": "Papel rasgado vermelho, letra branca", "bg": (205, 8, 14), "fg": (255, 255, 255), "torn": True},
-    "rasgado_preto": {"name": "Papel rasgado preto, letra branca", "bg": (18, 18, 18), "fg": (255, 255, 255), "torn": True},
-    "rasgado_amarelo": {"name": "Papel rasgado amarelo, letra preta", "bg": (255, 212, 0), "fg": (0, 0, 0), "torn": True},
+    "rasgado": {"name": "Papel rasgado vermelho (torto), letra branca", "bg": (214, 16, 22), "fg": (255, 255, 255), "torn": 1},
+    "rasgado_preto": {"name": "Papel rasgado preto (torto), letra branca", "bg": (18, 18, 18), "fg": (255, 255, 255), "torn": 1},
+    "rasgado_amarelo": {"name": "Papel rasgado amarelo (torto), letra preta", "bg": (255, 212, 0), "fg": (0, 0, 0), "torn": 1},
+    "rasgado_largo": {"name": "Papel rasgado largo, com borda branca", "bg": (205, 8, 14), "fg": (255, 255, 255), "torn": 2},
 }
+
+
+def torn_points_v1(x0, y0, x1, y1, seed, step=14, amp=9):
+    """Contorno de papel rasgado (bordas de cima e de baixo serrilhadas). Mesmo desenho pro mesmo texto."""
+    import random as _r
+    rnd = _r.Random(seed)
+    top = [(x, y0 + rnd.uniform(-amp, amp * 0.4)) for x in range(int(x0), int(x1), step)] + [(x1, y0 + rnd.uniform(-amp, 0))]
+    bot = [(x, y1 + rnd.uniform(-amp * 0.4, amp)) for x in range(int(x1), int(x0), -step)] + [(x0, y1 + rnd.uniform(0, amp))]
+    return top + bot
 
 
 def torn_points(x0, y0, x1, y1, seed, step=7, amp=9, grow=0):
@@ -278,9 +288,9 @@ def caption_png(text, out, style="branco", font_key="classica", scale=1.0):
     if not paras:
         return 0
     st = CAP_STYLES.get(style, CAP_STYLES["branco"])
-    max_w = W * (0.86 if st.get("torn") else 0.92)
+    max_w = W * {1: 0.72, 2: 0.86}.get(st.get("torn"), 0.92)
     scale = max(0.5, min(2.0, float(scale or 1.0)))
-    size = int(W * (0.066 if font_key in ("anton", "bebas") else 0.056) * scale * (1.32 if st.get("torn") else 1))
+    size = int(W * (0.066 if font_key in ("anton", "bebas") else 0.056) * scale * {1: 1.45, 2: 1.32}.get(st.get("torn"), 1))
     max_lines = max(3, len(paras)) + (1 if scale > 1.15 else 0)
     dummy = ImageDraw.Draw(Image.new("RGB", (10, 10)))
     while True:
@@ -303,7 +313,24 @@ def caption_png(text, out, style="branco", font_key="classica", scale=1.0):
     lh, pad = int(size * 1.18), int(size * 0.55)
     band_h = even(lh * len(lines) + pad * 2)
     bg = st["bg"]
-    if st.get("torn"):
+    if st.get("torn") == 1:
+        # papel rasgado: faixa mais estreita, bordas serrilhadas, sombra e um pouco torta
+        m = int(size * 0.9)
+        img = Image.new("RGBA", (W, band_h + m * 2), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        x0, x1 = W * 0.08, W * 0.92
+        pts = torn_points_v1(x0, m, x1, m + band_h, seed=sum(map(ord, "".join(lines))), amp=max(6, size // 7))
+        d.polygon([(x + 6, y + 8) for x, y in pts], fill=(0, 0, 0, 110))      # sombra
+        d.polygon(pts, fill=(*bg, 255))
+        for i, l in enumerate(lines):
+            d.text((W / 2, m + pad + lh * (i + 0.5)), l, font=font, fill=(*st["fg"], 255), anchor="mm")
+        img = img.rotate(2.0, resample=Image.BICUBIC, expand=False)
+        bb = img.getchannel("A").getbbox() or (0, 0, W, img.height)
+        h2 = (bb[3] - bb[1]) // 2 * 2
+        img = img.crop((0, bb[1], W, bb[1] + h2))
+        img.save(out)
+        return h2
+    if st.get("torn") == 2:
         # papel rasgado: faixa quase da largura toda, borda branca de papel, vermelho com variação, quase reta
         m = int(size * 0.7)
         img = Image.new("RGBA", (W, band_h + m * 2), (0, 0, 0, 0))

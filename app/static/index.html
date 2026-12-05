@@ -675,16 +675,16 @@ const cleanTxt = t => (t || "").replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u
 // estilo da faixa: { bg, fg, font }. Sem bg = sem faixa, letra com contorno
 function capStyle(sty){
   const S = (ST.styles || {}).cap || {}, k = sty && sty.cap, st = S[k] || { bg: "#ffffff", fg: "#000000" };
-  return { bg: st.bg, fg: st.fg, torn: !!st.torn, font: (sty && sty.font) || "classica" };
+  return { bg: st.bg, fg: st.fg, torn: +st.torn || 0, font: (sty && sty.font) || "classica" };
 }
 function drawCaption(ctx, text, W, yCenter, alpha = 1, H = Infinity, sty = null, scale = 1){
   text = cleanTxt(text).toUpperCase();
   if (!text) return null;
   const cs = capStyle(sty), fam = FONT_CSS[cs.font] || FONT_CSS.classica, big = cs.font === "anton" || cs.font === "bebas";
-  const font = n => `${cs.font === "classica" ? "900 " : ""}${n}px ${fam}`, maxW = W * (cs.torn ? 0.86 : 0.92);
+  const font = n => `${cs.font === "classica" ? "900 " : ""}${n}px ${fam}`, maxW = W * ({ 1: 0.72, 2: 0.86 }[cs.torn] || 0.92);
   scale = Math.max(0.5, Math.min(2, +scale || 1));
   const paras = text.split("\n").filter(Boolean), maxL = Math.max(3, paras.length) + (scale > 1.15 ? 1 : 0);
-  let size = Math.round(W * (big ? 0.066 : 0.056) * scale * (cs.torn ? 1.32 : 1)), lines = [];
+  let size = Math.round(W * (big ? 0.066 : 0.056) * scale * ({ 1: 1.45, 2: 1.32 }[cs.torn] || 1)), lines = [];
   const wrap = () => { ctx.font = font(size); lines = [];
     for (const para of paras){ let cur = "";
       for (const w of para.split(" ")){ const t = cur ? cur + " " + w : w; if (ctx.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } }
@@ -693,7 +693,17 @@ function drawCaption(ctx, text, W, yCenter, alpha = 1, H = Infinity, sty = null,
   const lh = size * 1.18, pad = size * 0.55, bh = lh * lines.length + pad * 2;
   const top = Math.max(0, Math.min(H - bh, yCenter - bh / 2));
   ctx.save(); ctx.globalAlpha = alpha;
-  if (cs.torn){   // papel rasgado: quase a largura toda, borda branca de papel, vermelho com variação, quase reto
+  if (cs.torn === 1){   // papel rasgado: estreito, serrilhado, com sombra e um pouco torto
+    ctx.translate(W / 2, top + bh / 2); ctx.rotate(-2 * Math.PI / 180); ctx.translate(-W / 2, -(top + bh / 2));
+    let sd = [...lines.join("")].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+    const rnd = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280), amp = Math.max(3, size / 7), st = W * 14 / 1080, pts = [];
+    for (let x = W * 0.08; x < W * 0.92; x += st) pts.push([x, top + (rnd() * 1.4 - 1) * amp]);
+    pts.push([W * 0.92, top - rnd() * amp]);
+    for (let x = W * 0.92; x > W * 0.08; x -= st) pts.push([x, top + bh + (rnd() * 1.4 - 0.4) * amp]);
+    pts.push([W * 0.08, top + bh + rnd() * amp]);
+    const path = off => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x + off, y + off) : ctx.moveTo(x + off, y + off)); ctx.closePath(); };
+    ctx.fillStyle = "rgba(0,0,0,.43)"; path(W * 0.006); ctx.fill(); ctx.fillStyle = cs.bg; path(0); ctx.fill();
+  } else if (cs.torn === 2){   // papel rasgado: quase a largura toda, borda branca de papel, vermelho com variação, quase reto
     ctx.translate(W / 2, top + bh / 2); ctx.rotate(-0.8 * Math.PI / 180); ctx.translate(-W / 2, -(top + bh / 2));
     let sd = [...lines.join("")].reduce((a, ch) => a + ch.charCodeAt(0), 0);
     const rnd = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280), amp = Math.max(2.5, size / 9), st = W * 7 / 1080;
