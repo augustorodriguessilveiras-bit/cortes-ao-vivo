@@ -521,7 +521,8 @@ def _rgb(t):
 
 # estilos pro painel (nomes e cores, pra prévia ficar igual ao vídeo)
 STYLES_INFO = {
-    "cap": {k: {"name": v["name"], "bg": _rgb(v["bg"]), "fg": _rgb(v["fg"])} for k, v in render.CAP_STYLES.items()},
+    "cap": {k: {"name": v["name"], "bg": _rgb(v["bg"]), "fg": _rgb(v["fg"]), "torn": bool(v.get("torn"))}
+            for k, v in render.CAP_STYLES.items()},
     "font": dict(render.FONT_NAMES),
     "wm": {k: {"name": v["name"], "bg": (f"rgba({v['bg'][0]},{v['bg'][1]},{v['bg'][2]},{v['bg'][3] / 255:.2f})" if v["bg"] else None),
                "fg": _rgb(v["fg"]), "font": v.get("font", "classica"), "upper": bool(v.get("upper"))}
