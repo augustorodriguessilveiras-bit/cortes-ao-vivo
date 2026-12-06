@@ -38,7 +38,7 @@ def _limit():
     except Exception:
         n = 2
     try:
-        if live_count() > 0:      # tem live gravando: 1 VOD por vez, pra live e a fala dela não atrasarem
+        if live_count() > 0 or settings.get("leve"):   # live gravando ou modo leve: 1 VOD por vez
             n = 1
     except Exception:
         pass

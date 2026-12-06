@@ -70,6 +70,33 @@ def load_audio(path):
     return np.frombuffer(r.stdout, np.float32).copy()
 
 
+_last_use = [0.0]
+
+
+def _unload_loop():
+    """Modo leve: se a fala ficar 3 minutos sem uso, tira o modelo da memória (carrega de novo quando precisar)."""
+    import gc
+    import time as _t
+    while True:
+        _t.sleep(30)
+        global _model
+        try:
+            from . import settings as _s
+            light = bool(_s.get("leve"))
+        except Exception:
+            light = False
+        if light and _model is not None and _t.time() - _last_use[0] > 180 and _lock.acquire(blocking=False):
+            try:
+                _model = None
+                gc.collect()
+                log.info("🧹 Modo leve: reconhecimento de fala tirado da memória (volta sozinho quando precisar).")
+            finally:
+                _lock.release()
+
+
+threading.Thread(target=_unload_loop, daemon=True).start()
+
+
 def transcribe_words(path, words=True, urgent=False):
     """Igual ao transcribe, mas também com o tempo de cada palavra: (frases, [(inicio, fim, palavra)]) ou None."""
     global _model, _failed
@@ -99,7 +126,14 @@ def transcribe_words(path, words=True, urgent=False):
                 log.info("🗣 Preparando o reconhecimento de fala (na 1ª vez baixa ~150 MB, pode demorar uns minutos)…")
                 import os
                 threads = max(2, min(8, (os.cpu_count() or 4) // 2))   # metade do processador: sobra pro resto
+                try:
+                    from . import settings as _s
+                    if _s.get("leve"):
+                        threads = 2                      # modo leve: menos memória e processador
+                except Exception:
+                    pass
                 _model = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=threads)
+            _last_use[0] = _t.time()
             audio = load_audio(path)
             if len(audio) < 1600:                       # menos de 0,1 s: nada pra ouvir
                 return [], []

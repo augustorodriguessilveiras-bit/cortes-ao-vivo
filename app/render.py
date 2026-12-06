@@ -23,8 +23,27 @@ NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # não abre janelas pretas no 
 REC_FLAGS = NO_WINDOW | (0x00000020 if os.name == "nt" else 0)   # NORMAL_PRIORITY_CLASS
 
 
+_heavy = threading.Semaphore(1)       # modo leve: só 1 vídeo sendo montado (codificado) por vez
+
+
+def _is_light():
+    try:
+        from . import settings as _s
+        return bool(_s.get("leve"))
+    except Exception:
+        return False
+
+
 def run(cmd, **kw):
-    r = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW, **kw)
+    cmd = list(cmd)
+    heavy = cmd and cmd[0] == "ffmpeg" and "-c:v" in cmd and cmd[cmd.index("-c:v") + 1] != "copy"
+    if heavy and _is_light():
+        # menos memória: o ffmpeg usa menos "trabalhadores" (cada um guarda quadros na memória) e espera a vez
+        cmd = [cmd[0], "-filter_complex_threads", "2", "-filter_threads", "2", *cmd[1:-1], "-threads", "2", cmd[-1]]
+        with _heavy:
+            r = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW, **kw)
+    else:
+        r = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW, **kw)
     if r.returncode != 0:
         raise RuntimeError(f"ffmpeg falhou: {r.stderr[-600:]}")
     return r
