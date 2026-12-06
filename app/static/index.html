@@ -266,7 +266,7 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
 <body>
 <header>
   <h1>✂ <span>Cortes ao Vivo</span></h1>
-  <div class="muted" id="sys"></div>
+  <div class="row" style="gap:10px;align-items:center"><button class="small" id="pauseBtn" title="Pausar a montagem dos vídeos (a live continua gravando)">⏸ Pausar montagem</button><div class="muted" id="sys"></div></div>
 </header>
 <div class="shell">
 <nav class="side" id="nav" aria-label="Seções do painel">
@@ -975,6 +975,8 @@ function renderLives(){
   }
   if (!ST.version){ showOldServer(); return; }
   const V = ST.version || {};
+  const pb = $("#pauseBtn"); pb.classList.toggle("primary", !!ST.paused);
+  pb.textContent = ST.paused ? `▶ Continuar montagem${ST.waiting ? ` (${ST.waiting} na fila)` : ""}` : "⏸ Pausar montagem";
   $("#sys").textContent = `Versão ${V.local || "?"} · Vídeo: ${ST.encoder || "…"} · ${ST.disk_free_gb} GB livres`;
   const vb = $("#verBanner");
   if (V.outdated){
@@ -1042,13 +1044,13 @@ const dirty = new Map();   // edições ainda não salvas (não podem ser apagad
 let confirmDel = null, confirmPost = null, clipsKey = "";
 function renderClips(force){
   const el = $("#clips");
-  const key = JSON.stringify([confirmDel, confirmPost, clips.map(c => [c.id, c.rendering, c.status, c.created_at, c.title, c.warn, c.overlay_applied, c.yt_tags, c.files_deleted, c.style, c.posted_on, c.views, c.dup_of, c.queue_pos])]);
+  const key = JSON.stringify([SHOW_N, confirmDel, confirmPost, clips.map(c => [c.id, c.rendering, c.status, c.created_at, c.title, c.warn, c.overlay_applied, c.yt_tags, c.files_deleted, c.style, c.posted_on, c.views, c.dup_of, c.queue_pos])]);
   if (!force && key === clipsKey) return;
   if (!force && el.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   if (!force && [...el.querySelectorAll("video")].some(v => !v.paused)) return;
   clipsKey = key;
   if (!clips.length){ el.innerHTML = `<div class="empty">Os cortes aparecem aqui sozinhos quando o chat ou o áudio explodirem, ou quando você clicar em "✂ Cortar agora".</div>`; return; }
-  el.innerHTML = clips.map(c => {
+  el.innerHTML = clips.slice(0, SHOW_N).map(c => {
     const v = `?v=${Math.round(c.created_at)}`, id = c.id;
     const when = c.source === "vod" ? "VOD" : c.source === "enviado" ? "📤 Enviado por você" : c.source === "trecho" ? "✂ Trecho de VOD escolhido por você" : new Date(c.peak_time * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
     const gone = !!c.files_deleted;
@@ -1116,7 +1118,7 @@ function renderClips(force){
         <button class="small danger" data-c="del" data-id="${id}">${confirmDel === id ? "Confirmar?" : "🗑"}</button>
       </div>`}
     </div></div>`;
-  }).join("");
+  }).join("") + (clips.length > SHOW_N ? `<div class="empty" style="grid-column:1/-1"><button class="primary" id="showMore">Mostrar mais ${Math.min(24, clips.length - SHOW_N)} cortes (${clips.length - SHOW_N} escondidos pra deixar o painel leve)</button></div>` : "");
   hookPreviews();
 }
 
@@ -1184,6 +1186,13 @@ $("#selBar").addEventListener("click", async e => {
     picked.clear(); syncSel(); loadClips(true); loadState();
   } catch (err) { toast(err.message); }
 });
+let SHOW_N = 24;          // painel leve: mostra 24 cortes por vez (o resto com "Mostrar mais")
+document.addEventListener("click", e => { if (e.target.id === "showMore"){ SHOW_N += 24; renderClips(true); } });
+$("#pauseBtn").onclick = async () => {
+  const on = !ST.paused;
+  if (on && !confirm("Pausar a montagem dos vídeos?\n\nA live continua gravando e achando os momentos; os cortes ficam na fila e são montados quando você clicar em Continuar. Bom pra jogar sem o PC pesar.")) return;
+  await post("/api/pausa", { on }); toast(on ? "⏸ Montagem pausada. Clique em Continuar quando quiser." : "▶ Montando os cortes da fila…"); loadState();
+};
 async function loadChanTabs(){
   let rows = [];
   try { rows = await api(`/api/clips/canais?status=${filt.status}`); } catch { return; }
@@ -1202,7 +1211,7 @@ $("#ckFile").onchange = async e => {
 $("#ckDel").onclick = async () => { await fetch("/api/cookies", { method: "DELETE" }); toast("Cookies apagados."); };
 $("#chanTabs").onclick = e => {
   const b = e.target.closest("[data-ch]"); if (!b) return;
-  filt.channel = b.dataset.ch; try { localStorage.setItem("chanTab", filt.channel); } catch {}
+  filt.channel = b.dataset.ch; SHOW_N = 24; try { localStorage.setItem("chanTab", filt.channel); } catch {}
   $("#chanFilter").value = filt.channel; loadClips(true);
 };
 try { filt.channel = localStorage.getItem("chanTab") || ""; } catch {}
@@ -2096,7 +2105,7 @@ $("#clips").addEventListener("change", async e => {
   drawPreview(id);
 });
 $("#clips").addEventListener("toggle", e => { if (e.target.matches("details.meta")) (e.target.open ? openMeta.add(+e.target.dataset.id) : openMeta.delete(+e.target.dataset.id)); }, true);
-$("#tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b)); filt.status = b.dataset.s; loadClips(true); };
+$("#tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b)); filt.status = b.dataset.s; SHOW_N = 24; loadClips(true); };
 $("#chanFilter").onchange = e => { filt.channel = e.target.value; loadClips(true); };
 
 /* ------------------------------------------------------------ marcar câmera */
@@ -2319,7 +2328,7 @@ setInterval(() => {
   tick++;
   if (document.hidden && tick % 10) return;
   loadState().catch(() => {});
-  if (tick % 2 === 0) loadClips().catch(() => {});
+  if (tick % 2 === 0 && curPage === "cortes") loadClips().catch(() => {});   // só atualiza os cortes quando a aba está aberta
 }, 3000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden){ loadState().catch(() => {}); loadClips().catch(() => {}); } });
 </script>

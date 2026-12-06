@@ -26,6 +26,7 @@ DEFAULTS = {
     "dur_futebol": 120,                # cortes de futebol (streamer reagindo a jogo) são mais longos
     "cap_style": "branco",             # estilo do título nos cortes novos (padrão: faixa branca; "auto" = varia sozinho)
     "cap_font": "classica",            # letra do título
+    "pausado": False,                  # montagem pausada (a live continua gravando e achando os momentos)
     "leve": True,                      # modo leve: 1 vídeo montado por vez, menos threads, fala descarregada quando parada
     "wm_kind": "texto",                # marca d'água: "texto" (estilos) ou "imagem" (faixa/Lower do campeonato)
     "wm_style": "escuro",              # estilo da marca d'água

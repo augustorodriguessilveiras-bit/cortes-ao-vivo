@@ -144,7 +144,9 @@ def state():
             "version": version.status(), "learning": quality.stats(), "speech": transcribe.status(),
             "styles": STYLES_INFO,
             "counts": {r["status"]: r["n"] for r in db.query("SELECT status, COUNT(*) n FROM clips GROUP BY status")},
-            "disk_free_gb": round(disk.free / 1e9, 1), "encoder": enc}
+            "disk_free_gb": round(disk.free / 1e9, 1), "encoder": enc,
+            "paused": bool(settings.get("pausado")),
+            "waiting": db.query("SELECT COUNT(*) n FROM clips WHERE rendering=1")[0]["n"]}
 
 
 @app.post("/api/speech/test")
@@ -454,6 +456,19 @@ def clip_auto_focus(clip_id: int):
     ts, te = (trim[0] or 0.0, trim[1] or hdur) if trim else (0.0, hdur)
     segs = render.face_track(h, ts, te - ts)
     return {"ts": ts, "segs": [[float(t), float(x)] for t, x in segs]}
+
+
+class PausaIn(BaseModel):
+    on: bool
+
+
+@app.post("/api/pausa")
+def set_pause(body: PausaIn):
+    """Pausar/continuar a montagem dos vídeos (pra jogar sem o PC pesar). A gravação das lives continua."""
+    settings.update({"pausado": bool(body.on)})
+    plog.info("⏸ Montagem pausada: a live continua gravando; os cortes ficam na fila." if body.on
+              else "▶ Montagem continuando: montando os cortes da fila.")
+    return {"ok": True}
 
 
 @app.get("/api/clips/canais")

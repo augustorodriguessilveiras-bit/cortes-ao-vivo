@@ -34,9 +34,21 @@ def _is_light():
         return False
 
 
+def paused():
+    try:
+        from . import settings as _s
+        return bool(_s.get("pausado"))
+    except Exception:
+        return False
+
+
 def run(cmd, **kw):
     cmd = list(cmd)
     heavy = cmd and cmd[0] == "ffmpeg" and "-c:v" in cmd and cmd[cmd.index("-c:v") + 1] != "copy"
+    if heavy:
+        import time as _t
+        while paused():                     # montagem pausada por você: espera (nada se perde, só fica na fila)
+            _t.sleep(2)
     if heavy and _is_light():
         # menos memória: o ffmpeg usa menos "trabalhadores" (cada um guarda quadros na memória) e espera a vez
         cmd = [cmd[0], "-filter_complex_threads", "2", "-filter_threads", "2", *cmd[1:-1], "-threads", "2", cmd[-1]]
