@@ -78,6 +78,7 @@ RULES = {
     "yayahuz": {
         "label": "Campeonato Yayah",
         "display": "Yayah",
+        "mais_cortes": True,                         # mesma quantidade de cortes do Renato
         "fem": True,                                 # "A YAYAH", não "O YAYAH"
         "safe": True,                                # títulos e textos só respeitosos (regra 9)
         "title_tag": "#yayah",
