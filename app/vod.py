@@ -320,9 +320,10 @@ def _process(vod_id):
     if theme == "futebol":
         log.info("⚽ VOD de %s: é jogo de futebol, os cortes saem com %ds", v["name"], cfg["before"] + cfg["after"])
     if rules.more_clips(name):            # campeonato que você está: mais cortes
-        cfg["min_score"] = cfg["min_score"] * 0.8
-        cfg["cooldown"] = max(15, int(cfg["cooldown"] * 0.7))
-        cfg["vod_max"] = int(cfg["vod_max"] * 1.5)
+        cfg["min_score"] = cfg["min_score"] * 0.6
+        cfg["cooldown"] = max(12, int(cfg["cooldown"] * 0.5))
+        cfg["vod_max"] = int(cfg["vod_max"] * 3)
+        cfg["discard_below"] = float(cfg.get("discard_below") or 0) * 0.6
     # trecho escolhido por você (de/até): só essa parte do VOD é ouvida e cortada
     rs = float(v.get("range_start") or 0)
     re_ = float(v["range_end"]) if v.get("range_end") else None
@@ -368,11 +369,11 @@ def _process(vod_id):
                     added += 1
             peaks = known
             log.info("🎬 VOD de %s: ouvi tudo. %d momentos a mais achados pela fala.", name, added)
-    if ranged:
-        # trecho escolhido por você: garante cortes suficientes pelo tamanho do trecho
+    if ranged or rules.more_clips(name):
+        # trecho escolhido por você (ou campeonato com "mais cortes"): garante cortes suficientes pelo tamanho
         # (futebol ~1 a cada 5 min, o resto ~1 a cada 2,5 min); completa com os melhores momentos relativos
         win = cfg["before"] + cfg["after"]
-        target = max(1, round(len(levels) / (win * 2.5)))
+        target = max(1, round(len(levels) / (win * (1.6 if rules.more_clips(name) else 2.5))))   # mais cortes: ~1 a cada 1,6 corte
         extra = fill_peaks(levels, all_lines, peaks, target, cfg["cooldown"])
         if extra:
             log.info("🎬 Trecho de %s: %d momentos fortes; completei com mais %d dos melhores do trecho.", name, len(peaks), len(extra))

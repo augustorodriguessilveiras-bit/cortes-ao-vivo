@@ -669,8 +669,8 @@ class ChannelWorker(threading.Thread):
         cfg = dict(settings.get_all())
         cfg["before"], cfg["after"], cfg["gap"] = settings.window(self.theme)
         if rules.more_clips(self.name):          # campeonato que você está: mais cortes
-            cfg["min_score"] = cfg["min_score"] * 0.8
-            cfg["gap"] = max(15, int(cfg["gap"] * 0.7))
+            cfg["min_score"] = cfg["min_score"] * 0.6
+            cfg["gap"] = max(12, int(cfg["gap"] * 0.5))
         return cfg
 
     def _parts(self, final):
@@ -848,7 +848,7 @@ class ChannelWorker(threading.Thread):
             q = quality.evaluate(job["score"], speech, peak_rel)
             part = job.get("part")
             manual = "corte manual" in job["reasons"] or bool(part)
-            thr = float(settings.get("discard_below") or 0)
+            thr = float(settings.get("discard_below") or 0) * (0.6 if rules.more_clips(self.name) else 1)
             if q["known"] and not manual and thr > 0 and q["final"] < thr:
                 log.info("🗑 %s: momento descartado (nota %.1f, abaixo de %.1f). %s", self.name, q["final"], thr,
                          " ".join(q["reasons"]))
