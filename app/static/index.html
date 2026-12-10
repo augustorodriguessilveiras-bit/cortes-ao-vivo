@@ -615,7 +615,7 @@ body.selmode .clip.picked{outline:3px solid var(--accent);outline-offset:-3px}
 
         <div id="edWmBox">
           <h3>💧 Marca d'água</h3>
-          <div class="edrow" id="wmKindRow">Tipo: <button class="small" data-wmk="texto">🔤 Texto (estilos)</button><button class="small" data-wmk="imagem">🖼 Imagem (faixa)</button><button class="small" data-wmk="auto">Padrão dos Ajustes</button></div>
+          <div class="edrow" id="wmKindRow">Tipo: <button class="small" data-wmk="texto">🔤 Texto (estilos)</button><button class="small" data-wmk="imagem">🖼 Imagem (faixa)</button><button class="small" data-wmk="auto">Padrão</button></div>
           <div class="stysel"><select id="edWmStyle" aria-label="Estilo da marca d'água"></select></div>
           <div class="edrow"><label>🔡 Tamanho <input type="range" id="edWmSize" min="0.4" max="1.5" step="0.05"></label><output id="edWmSizeO"></output><button class="small" id="edWmSizeR">Normal</button></div>
           <div class="edrow">Lugar: <button class="small" data-wmy="0.06">Em cima</button><button class="small" data-wmy="0.5">Meio</button><button class="small" data-wmy="0.8">Padrão (embaixo)</button><button class="small" data-wmy="0.93">Bem embaixo</button></div>
@@ -1473,7 +1473,7 @@ document.querySelectorAll(".scImgFile").forEach(el => el.onchange = async () => 
 function setWmKind(k, first){
   const c = ED.c || {}, r = c.rules || {}; ED.wmKind = k;
   if (!ED.wm) return;
-  const eff = k || ST.settings.wm_kind || "texto", img = eff === "imagem" && r.lower_url, txt = !img && r.watermark;
+  const eff = k || r.wm_kind || ST.settings.wm_kind || "texto", img = eff === "imagem" && r.lower_url, txt = !img && r.watermark;
   delete ED.wm.lowerOf; delete ED.wm.text;
   if (img) Object.assign(ED.wm, { lowerOf: r }); else if (txt) Object.assign(ED.wm, { text: r.watermark }); else if (r.lower_url) Object.assign(ED.wm, { lowerOf: r });
   if (!first){ ED.wm.auto = !!ED.wm.lowerOf; if (!ED.wm.lowerOf){ ED.wm.x = 0.5; ED.wm.y = 0.8; } }

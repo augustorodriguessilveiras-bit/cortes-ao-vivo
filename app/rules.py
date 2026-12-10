@@ -19,6 +19,7 @@ RULES = {
         "display": "Renato",
         "watermark": "kick.com/orenatovicente",      # no corte inteiro, legível (se faltar a imagem da marca)
         "lower": True,                               # marca d'água em imagem (a faixa verde do Kick), arrastável
+        "wm_kind": "imagem",                         # a imagem é a marca principal do Renato (o texto fica como opção)
         "title_tag": "#orenatovicente",              # obrigatória no título
         "mais_cortes": True,                         # você está no campeonato dele: gera mais cortes
         "mention": "@orenatovicente",
@@ -304,7 +305,7 @@ def public(name):
     out = {"key": k, "label": r["label"], "watermark": r.get("watermark"), "title_tag": r.get("title_tag"),
            "mention": r.get("mention"), "notes": r.get("notes", []), "lower": bool(r.get("lower")),
            "lower_url": f"/api/rules/{k}/lower_preview?v={int(lf.stat().st_mtime)}" if lf else None,
-           "lower_missing": bool(r.get("lower")) and not lf, "safe": bool(r.get("safe"))}
+           "lower_missing": bool(r.get("lower")) and not lf, "safe": bool(r.get("safe")), "wm_kind": r.get("wm_kind")}
     if lf:
         try:
             from . import render
